@@ -1,64 +1,131 @@
 # hexapod-pi
 
-Steuert den Freenove Big Hexapod (Raspberry Pi) ueber den Pi-Agent.
+Steuert den **Freenove Big Hexapod** (Raspberry Pi) über den **pi**-Coding-Agenten – im Browser-Chat, auf Deutsch, mit Markdown, Sessions, Modellwechsel und 24 Roboter-Tools.
 
-## Start
+```
+Browser (Chat)  ──HTTP/SSE──▶  ui/server.py (Port 8765)
+                                   │
+                                   ├─ pi --mode rpc  (Agent, Tools, Sessions)
+                                   │      │
+                                   │      └─ extension/hexapod.ts  →  skill/scripts/hexapod.py
+                                   │                                        │
+                                   └─ RobotLink (Bridge 127.0.0.1:5052) ◀───┘
+                                            │
+                                            ▼
+                               Freenove-Server auf dem Roboter-Pi (172.20.22.100:5002)
+```
 
-Chat-Oberflaeche (empfohlen):
+## Inhalt
 
-    D:\hexapod-pi\chat.cmd
-
-Terminal-Variante:
-
-    D:\hexapod-pi\hexapod.cmd
-
-Oder direkt mit Auftrag:
-
-    D:\hexapod-pi\hexapod.cmd "geh eine Sekunde vorwaerts"
-
-Beide Starter laden Skill (`/skill:hexapod`) und Extension (`hexapod.ts`), damit der Agent weiss, wie der Roboter funktioniert und welche Tools er hat.
-
-## Chat-Bedienung
-
-- **Start:** Der Chat startet ruhig, der Agent bleibt still, bis du die erste Nachricht schickst. Erst dann wird der Hexapod-Skill mitgeladen.
-- **Im Netz:** Der Server lauscht auf `0.0.0.0:8765`; im Konsolenfenster steht die Adresse `http://<PC-IP>:8765/` (z. B. `http://172.20.25.90:8765/`). Handy/Tablet im selben WLAN koennen sie oeffnen. Falls nicht erreichbar: Windows-Firewall fuer Python erlauben. Achtung: wer im Netz ist, kann den Chat (und damit den Agenten) bedienen.
-- **Handy/Tablet:** unter 860 px Breite wird die Sidebar zum ausklappbaren Drawer (Button oben links), Touch-Ziele sind groesser.
-- **Sessions:** links in der Sidebar stehen alle alten Sessions (Titel + Datum). Klick wechselt die Session, "Neuer Chat" startet eine neue.
-- **Modell / Thinking:** zwei Auswahlfelder unten links in der Sidebar.
-- **Befehle:** `/` ins Eingabefeld tippen zeigt die Liste:
-  `/new`, `/sessions`, `/model <name>`, `/think <level>`, `/stop` und alles, was Pi selbst kennt (z. B. `/skill:hexapod`).
-- **Roboter-Verbindung:** Der Chat haelt EINE Verbindung zum Freenove-Server (Bridge auf 127.0.0.1:5052), weil der Freenove-Server pro Start nur einen Client annimmt. `hexapod.py` redet automatisch mit der Bridge, solange der Chat laeuft.
-
-## Dateien
-
-| Datei | Was sie macht |
+| Pfad | Was es ist |
 |---|---|
-| `chat.cmd` | Startet den Chat: Server + Browser auf http://127.0.0.1:8765/ |
-| `hexapod.cmd` | Startet Pi direkt im Terminal (ohne Oberflaeche) |
-| `ui\server.py` | Chat-Backend: startet `pi --mode rpc`, API + SSE auf 0.0.0.0:8765 (lokal + LAN) |
-| `ui\index.html` | Chat-Markup (pi-Logo inline, kein Build, keine Fremdpakete) |
-| `ui\style.css` | Design, Layout, Animationen (Sidebar einklappbar + in der Breite ziehbar) |
-| `ui\responsive.css` | Handy/Tablet: Sidebar als Drawer unter 860 px, Touch-Ziele, Safe-Areas |
-| `ui\app.js` | Chat-Logik: SSE, Sessions, Modell/Thinking, Slash-Menue, Aktivitaets-Anzeige, Drawer |
-| `ui\markdown.js` | Markdown-Renderer fuer Antworten (Code, fett, Listen, Links, sicher escaped) |
-| `skill\SKILL.md` | Anleitung fuer den Agenten (Tools, Regeln), wird beim Start geladen |
-| `skill\host.txt` | IP des Roboter-Pi (eine Zeile, nur die IP) |
-| `skill\scripts\hexapod.py` | CLI: schickt Befehle per TCP an den Freenove-Server (Port 5002) |
-| `extension\hexapod.ts` | Pi-Extension: registriert die Tools `hexapod_forward`, `hexapod_photo`, ... |
-| `README.md` | diese Datei |
-
-Beim Benutzen entstehen automatisch:
-- `skill\state.json` - gespeichertes Tempo (fuer `hexapod_faster` / `hexapod_slower`)
-- `photos\hexapod_*.jpg` - Bilder von `hexapod_photo`
+| `chat.cmd` | Startet den Chat: Server + Browser auf `http://127.0.0.1:8765/` |
+| `hexapod.cmd` | Startet pi direkt im Terminal (ohne Oberfläche), mit Hexapod-Skill und Tools |
+| `ui/server.py` | Chat-Backend (Python-Standardbibliothek): HTTP-API, SSE, startet `pi --mode rpc`, Roboter-Bridge |
+| `ui/index.html` | Chat-Oberfläche (pi-Logo inline, kein Build) |
+| `ui/style.css` | Design, Layout, Animationen |
+| `ui/responsive.css` | Handy/Tablet: Sidebar als Drawer unter 860 px |
+| `ui/app.js` | Chat-Logik: SSE, Sessions, Modell/Thinking, Slash-Menü, Aktivitäts-Anzeige |
+| `ui/markdown.js` | Sicherer Markdown-Renderer (Code, fett, Listen, Links) |
+| `skill/SKILL.md` | Anleitung für den Agenten (Tools, Regeln) – wird mit der ersten Nachricht geladen |
+| `skill/host.txt` | IP des Roboter-Pi (eine Zeile) |
+| `skill/scripts/hexapod.py` | CLI: schickt Befehle per TCP an den Roboter (Bridge oder direkt) |
+| `extension/hexapod.ts` | pi-Extension: registriert die 24 Tools `hexapod_*` |
 
 ## Voraussetzungen
 
-- Auf dem Roboter-Pi laeuft der Freenove-Server (Befehl Port 5002, Video Port 8002).
-- IP des Pi steht in `skill\host.txt`.
-- Python 3 auf dem PC (fuer `hexapod.py` und `ui\server.py`).
+- **Windows-PC** mit Python 3 und [pi](https://pi.dev) (`pi --version` muss gehen), Modell in pi konfiguriert (z. B. über `/login` oder Provider in den Settings)
+- **Roboter-Pi**: Freenove-Software (`Code/Server`) installiert, Kamera optional
+- PC und Pi im selben Netz; IP des Pi steht in `skill/host.txt`
+
+## Start
+
+```bat
+D:\hexapod-pi\chat.cmd
+```
+
+- Öffnet den Browser auf `http://127.0.0.1:8765/` und zeigt im Konsolenfenster zusätzlich die Netzwerk-Adresse (`http://<PC-IP>:8765/`) – damit geht der Chat auch vom Handy/Tablet im selben WLAN.
+- Der Chat startet **ruhig**: Der Agent legt erst los, wenn du die erste Nachricht schickst. Erst dann wird der Hexapod-Skill mitgeladen.
+- **Roboter:** Auf dem Pi muss der Freenove-Server laufen (`sudo python main.py` im Ordner `Code/Server`).
+
+Terminal-Variante ohne Oberfläche:
+
+```bat
+hexapod.cmd
+hexapod.cmd "geh eine Sekunde vorwärts"
+```
+
+## Chat bedienen
+
+- **Sessions:** links in der Sidebar (Titel, Datum, Nachrichtenzahl). Klick wechselt die Session inklusive Verlauf, „Neuer Chat" startet eine neue.
+- **Modell / Thinking:** zwei Auswahlfelder unten links.
+- **Befehle:** `/` ins Eingabefeld tippen zeigt das Menü:
+  `/new`, `/sessions`, `/model <name>`, `/think <level>`, `/stop` – plus alles, was pi selbst kennt (z. B. `/skill:hexapod`).
+- **Sidebar:** einklappbar (Button « / »), Breite per Ziehen der Kante (160–380 px, Doppelklick = Standard). Auf Handy/Tablet wird sie zum Drawer.
+- **Aktivitäts-Zeile** im Chat: pi-Logo + Shimmer-Text, z. B. `Denkt nach 4 s`, `hexapod_forward läuft… 2 s`, `bash fertig`.
+- **Tool-Zeilen:** Klick auf eine Zeile zeigt das Ergebnis.
+- **Antworten:** Markdown wird gerendert (Codeblöcke, `inline code`, **fett**, Listen, Links).
+
+## Roboter-Tools
+
+Alle Tools rufen `skill/scripts/hexapod.py` auf. `seconds` ist optional (Standard 2 s, max 10 s), das Tempo merkt sich `hexapod_faster` / `hexapod_slower` in `skill/state.json` (2–10, Standard 5).
+
+| Tool | Wirkung |
+|---|---|
+| `hexapod_status` | Verbindung prüfen, Batterie und Ultraschall-Distanz |
+| `hexapod_forward` / `hexapod_backward` | vorwärts / rückwärts laufen, stoppt automatisch |
+| `hexapod_left` / `hexapod_right` | seitlich links / rechts |
+| `hexapod_turn_left` / `hexapod_turn_right` | auf der Stelle drehen |
+| `hexapod_move(x, y, angle?)` | frei: x −35..35 (rechts +), y −35..35 (vorwärts +), angle −60..60 |
+| `hexapod_stop` | sofort stehen bleiben |
+| `hexapod_faster` / `hexapod_slower` | Tempo um eine Stufe ändern |
+| `hexapod_distance` / `hexapod_battery` | Ultraschall (cm) / Spannung (V) |
+| `hexapod_led(r,g,b)` / `hexapod_led_mode(mode)` | LED-Farbe / Effekt (0 aus, 1 Farbe, 2 wipe, 3 chase, 4 rainbow, 5 rainbow-cycle) |
+| `hexapod_buzzer(on)` | Buzzer |
+| `hexapod_pose(x,y,z)` / `hexapod_attitude(roll,pitch,yaw)` | Körper verschieben / neigen |
+| `hexapod_balance(seconds)` | IMU-Balance-Modus |
+| `hexapod_camera(x,y)` | Kamera-Kopf schwenken (x 50..180, y 0..180) |
+| `hexapod_photo` | Bild vom Video-Stream holen → `photos/hexapod_*.jpg` |
+| `hexapod_servo(id, angle)` | einzelner Servo (0..31, 0..180) |
+| `hexapod_power(on)` | Servo-Strom (aus = Roboter wird schlaff) |
+| `hexapod_sequence(steps=[...])` | mehrere Aktionen in **einem** Aufruf, z. B. `[{"action":"forward","seconds":3},{"action":"led","r":0,"g":0,"b":255},{"action":"stop"}]` – deutlich schneller als viele Einzel-Tools |
+
+Aktionen für `hexapod_sequence`: `forward`, `backward`, `left`, `right`, `turn_left`, `turn_right`, `move`, `stop`, `wait`, `led`, `led_mode`, `buzzer`, `pose`, `attitude`, `balance`, `camera`, `servo`, `power`, `photo`, `distance`, `battery`, `faster`, `slower`, `speed`.
+
+## Verbindung zum Roboter (wichtig)
+
+- Der Freenove-Server nimmt pro Start **nur einen Client** an. Sobald der Client trennt, ist Port 5002 tot, bis `main.py` neu startet.
+- Deshalb hält der Chat eine **dauerhafte Verbindung** (Bridge `RobotLink` auf `127.0.0.1:5052`) und `hexapod.py` redet mit der Bridge. Deshalb meldet `hexapod_status` im Chat `verbunden mit 127.0.0.1:5052` – das ist richtig so.
+- Fehler wie `Keine Verbindung zu 172.20.22.100:5002 (connection refused)` heißen: **Freenove-Server auf dem Pi läuft nicht** → auf dem Pi `sudo python main.py` neu starten.
+- Der Roboter entspannt die Servos nach 10 s ohne Befehl.
+- `hexapod_photo` nutzt den Video-Stream auf Port **8002** (IP aus `host.txt`). Der Freenove-Server liefert nur **ein** Foto pro Server-Start; danach `main.py` neu starten.
+- Fährt der Roboter in die falsche Richtung: Vorwärts = +y, rechts = +x (wie im offiziellen Freenove-Client) – notfalls in `hexapod.py` bei `WALK_VECTORS` / `TURN_ANGLE` anpassen.
+
+## Konfiguration
+
+| Wo | Was |
+|---|---|
+| `skill/host.txt` | IP des Roboter-Pi (eine Zeile, nur die IP) |
+| `skill/state.json` | gespeichertes Tempo (wird automatisch angelegt) |
+| `HEXAPOD_HOST` / `HEXAPOD_PORT` | überschreiben Host/Port für `hexapod.py` |
+| `HEXAPOD_SCRIPT` | Pfad zu `hexapod.py` für die Extension (setzt `chat.cmd` / `hexapod.cmd`) |
+| `HEXAPOD_BRIDGE=1` | sagt `hexapod.py`, dass es mit der lokalen Bridge redet |
 
 ## Direkt testen (ohne Agent)
 
-    python D:\hexapod-pi\skill\scripts\hexapod.py status
-    python D:\hexapod-pi\skill\scripts\hexapod.py walk forward --seconds 1
-    python D:\hexapod-pi\skill\scripts\hexapod.py speed up
+```bat
+python skill\scripts\hexapod.py status
+python skill\scripts\hexapod.py walk forward --seconds 1
+python skill\scripts\hexapod.py sequence "[{\"action\":\"forward\",\"seconds\":2},{\"action\":\"led\",\"r\":0,\"g\":0,\"b\":255}]"
+python skill\scripts\hexapod.py speed up
+```
+
+## Troubleshooting
+
+| Problem | Ursache / Lösung |
+|---|---|
+| `connection refused` auf `172.20.22.100:5002` | Freenove-Server auf dem Pi läuft nicht → `sudo python main.py` neu starten |
+| `connection refused` auf `172.20.22.100:8002` | Video-Stream schon verbraucht (1 Foto pro Server-Start) oder Kamera-Thread abgestürzt → `main.py` neu starten |
+| „pi beendet" im Chat | pi-Prozess neu gestartet; wenn es bleibt: `chat.cmd` neu starten |
+| Chat vom Handy nicht erreichbar | Windows-Firewall für Python erlauben; im selben WLAN sein |
+| Port 8765 belegt | läuft schon ein Chat? Fenster schließen oder anderen Port nehmen |
