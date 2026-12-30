@@ -89,7 +89,6 @@ def find_freenove_dir(explicit: str | None) -> Path:
         "  sudo python3 robot_daemon.py --freenove /pfad/zu/Code/Server\n"
         "Gesucht von: " + ", ".join(str(h) for h in homes)
     )
-    )
 
 
 class RobotDaemon:
