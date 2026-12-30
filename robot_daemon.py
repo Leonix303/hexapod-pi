@@ -69,6 +69,8 @@ def find_freenove_dir(explicit: str | None) -> Path:
     env = os.environ.get("HEXAPOD_FREENOVE")
     if env:
         candidates.append(Path(os.path.expanduser(env)).resolve())
+    # mitgelieferte Kopie im Repo (freenove/Code/Server)
+    candidates.append(Path(__file__).resolve().parent / "freenove" / "Code" / "Server")
     for home in homes:
         for pattern in DEFAULT_FREENOVE_PATHS:
             candidates.append((home / pattern).resolve())
