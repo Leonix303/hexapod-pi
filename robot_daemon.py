@@ -134,6 +134,9 @@ class RobotDaemon:
         if not parts or parts[0] == "":
             return
         if parts[0] == "CMD_DIAG":
+            import traceback as _tb
+            frame = sys._current_frames().get(self.control.condition_thread.ident)
+            stack = [line.strip() for line in _tb.format_stack(frame)][-4:] if frame else []
             diag = {
                 "condition_thread": self.control.condition_thread.is_alive(),
                 "status_flag": hex(self.control.status_flag),
@@ -141,6 +144,7 @@ class RobotDaemon:
                 "command_queue": self.control.command_queue,
                 "timeout": self.control.timeout,
                 "battery": self.srv.adc_sensor.read_battery_voltage(),
+                "stack": stack,
             }
             self.send_line(conn, "CMD_DIAG#" + json.dumps(diag))
             return
