@@ -14,7 +14,7 @@
 :root {
   --bg: #1a1a1a;
   --sidebar: #141414;
-  --bubble-bot: #262626;
+  --composer: #202020;
   --accent: #d97706;
   --border: #2f2f2f;
   --text: #e8e8e8;
@@ -149,7 +149,7 @@ select {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 2px 4px 14px;
+  padding: 2px 4px 16px;
 }
 
 .pi-logo {
@@ -171,8 +171,8 @@ select {
 
 .icon-btn {
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   margin-left: auto;
   display: inline-flex;
   align-items: center;
@@ -182,15 +182,19 @@ select {
   border-radius: 7px;
   background: transparent;
   color: var(--muted);
-  font-size: 14px;
-  line-height: 1;
   cursor: pointer;
   transition: background-color var(--t-fast), color var(--t-fast);
 }
 
+.icon-btn svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
 .icon-btn:hover {
   background: #222;
-  color: #fff;
+  color: var(--text);
 }
 
 .side-btn {
@@ -199,7 +203,7 @@ select {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 8px 12px;
+  padding: 9px 12px;
   border: 1px solid #292929;
   border-radius: 10px;
   background: #1b1b1b;
@@ -232,7 +236,7 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 18px 8px 7px;
+  padding: 18px 8px 8px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
@@ -277,8 +281,8 @@ select {
   content: "";
   position: absolute;
   left: 0;
-  top: 9px;
-  bottom: 9px;
+  top: 8px;
+  bottom: 8px;
   width: 3px;
   border-radius: 3px;
   background: var(--accent);
@@ -332,14 +336,14 @@ select {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 0 2px 10px;
+  gap: 10px;
+  padding: 0 2px 12px;
 }
 
 .control-row {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .control-label {
@@ -386,6 +390,12 @@ select {
   color: #c8c8c8;
   font-size: 12px;
   white-space: nowrap;
+  overflow: hidden;
+}
+
+#statusText {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dot {
@@ -402,21 +412,10 @@ select {
 
 .status[data-state="connecting"] .dot {
   background: #d9a441;
-  animation: dot-pulse 1.6s ease-in-out infinite;
 }
 
 .status[data-state="disconnected"] .dot {
   background: #e06c6c;
-}
-
-@keyframes dot-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.4;
-  }
 }
 
 /* 5. Resizer
@@ -476,10 +475,14 @@ body.resizing {
   border-radius: 9px;
   background: #1c1c1c;
   color: #cfcfcf;
-  font-size: 14px;
-  line-height: 1;
   cursor: pointer;
   transition: background-color var(--t-fast), color var(--t-fast), border-color var(--t-fast);
+}
+
+.sidebar-open svg {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .sidebar-open:hover {
@@ -492,7 +495,7 @@ body.resizing {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 28px 20px 8px;
+  padding: 32px 24px 12px;
 }
 
 .column {
@@ -516,16 +519,21 @@ body.resizing {
 
 .row {
   display: flex;
-  margin: 12px 0;
+  margin: 14px 0;
   animation: row-in 180ms var(--ease-out);
 }
 
 .row.user {
   justify-content: flex-end;
+  margin: 18px 0;
+}
+
+.row.bot {
+  justify-content: flex-start;
 }
 
 .row.tool {
-  margin: 4px 0;
+  margin: 6px 0;
 }
 
 .row.sys {
@@ -538,27 +546,27 @@ body.resizing {
 .bubble {
   max-width: 76%;
   min-width: 0;
-  padding: 10px 14px;
-  border-radius: 18px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 15px;
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 .bubble.user {
+  padding: 10px 16px;
+  border-radius: 18px 18px 6px 18px;
   background: var(--accent);
   color: #141414;
   font-weight: 500;
-  border-bottom-right-radius: 6px;
 }
 
 .bubble.bot {
   background: transparent;
-  color: #ececec;
+  border: 0;
   padding: 0;
   border-radius: 0;
   max-width: 100%;
+  color: var(--text);
 }
 
 /* 8. Markdown (inside bot bubbles)
@@ -568,11 +576,13 @@ body.resizing {
   white-space: normal;
 }
 
+.md > :first-child,
 .bubble .md > :first-child,
 .bubble.md > :first-child {
   margin-top: 0;
 }
 
+.md > :last-child,
 .bubble .md > :last-child,
 .bubble.md > :last-child {
   margin-bottom: 0;
@@ -584,17 +594,23 @@ body.resizing {
 
 .md h1,
 .md h2,
-.md h3 {
-  margin: 14px 0 6px;
+.md h3,
+.md .md-h1,
+.md .md-h2,
+.md .md-h3 {
+  margin: 18px 0 8px;
   color: #f2f2f2;
   font-weight: 650;
   line-height: 1.3;
   letter-spacing: -0.01em;
 }
 
-.md h1 { font-size: 1.2em; }
-.md h2 { font-size: 1.1em; }
-.md h3 { font-size: 1em; }
+.md h1,
+.md .md-h1 { font-size: 1.25em; }
+.md h2,
+.md .md-h2 { font-size: 1.12em; }
+.md h3,
+.md .md-h3 { font-size: 1em; }
 
 .md strong {
   font-weight: 650;
@@ -621,11 +637,11 @@ body.resizing {
 .md ul,
 .md ol {
   margin: 8px 0;
-  padding-left: 22px;
+  padding-left: 24px;
 }
 
 .md li {
-  margin: 3px 0;
+  margin: 4px 0;
 }
 
 .md li::marker {
@@ -634,18 +650,18 @@ body.resizing {
 
 .md li > ul,
 .md li > ol {
-  margin: 3px 0;
+  margin: 4px 0;
 }
 
 .md blockquote {
-  margin: 10px 0;
-  padding: 2px 0 2px 12px;
+  margin: 12px 0;
+  padding: 2px 0 2px 14px;
   border-left: 3px solid var(--border);
   color: #a8a8a8;
 }
 
 .md hr {
-  margin: 14px 0;
+  margin: 16px 0;
   border: 0;
   border-top: 1px solid var(--border);
 }
@@ -660,7 +676,7 @@ body.resizing {
 .md code {
   padding: 2px 6px;
   border-radius: 6px;
-  background: #1c1c1c;
+  background: #242424;
   color: #e6e6e6;
   font-family: var(--mono);
   font-size: 0.88em;
@@ -668,7 +684,7 @@ body.resizing {
 
 .md pre.md-pre {
   position: relative;
-  margin: 10px 0;
+  margin: 12px 0;
   padding: 12px 14px;
   max-width: 100%;
   overflow-x: auto;
@@ -777,14 +793,26 @@ body.resizing {
 .empty {
   max-width: 560px;
   margin: 0 auto;
-  padding: 56px 0 0;
+  padding: 64px 0 24px;
   color: var(--muted);
   font-size: 14px;
   text-align: center;
 }
 
+.empty-mark {
+  width: 40px;
+  height: 40px;
+  margin: 0 auto 22px;
+  opacity: 0.95;
+}
+
+.empty-mark .pi-logo {
+  width: 40px;
+  height: 40px;
+}
+
 .empty p {
-  margin: 0 0 20px;
+  margin: 0 0 24px;
   color: var(--text);
   font-size: 22px;
   font-weight: 600;
@@ -800,7 +828,7 @@ body.resizing {
 }
 
 .chip {
-  padding: 8px 14px;
+  padding: 9px 15px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: #202020;
@@ -808,18 +836,13 @@ body.resizing {
   font-size: 13px;
   line-height: 1.4;
   cursor: pointer;
-  transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast), transform var(--t-fast);
+  transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
 
 .chip:hover {
-  background: #2a2a2a;
+  background: #282828;
   border-color: #3d3d3d;
   color: #f0f0f0;
-  transform: translateY(-1px);
-}
-
-.chip:active {
-  transform: translateY(0);
 }
 
 /* 11. Dock, slash menu, composer
@@ -844,7 +867,7 @@ body.resizing {
   align-items: baseline;
   gap: 10px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -882,13 +905,11 @@ body.resizing {
 }
 
 .composer {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 5px 5px 5px 18px;
-  background: #202020;
+  display: block;
+  padding: 10px 10px 8px 16px;
+  background: var(--composer);
   border: 1px solid #333;
-  border-radius: 26px;
+  border-radius: 22px;
   transition: border-color var(--t-fast), background-color var(--t-fast);
 }
 
@@ -896,18 +917,23 @@ body.resizing {
   border-color: #555;
 }
 
+.composer-input-row {
+  width: 100%;
+}
+
 .composer textarea {
-  flex: 1;
-  min-width: 0;
-  max-height: 160px;
-  padding: 10px 0;
+  display: block;
+  width: 100%;
+  min-height: 26px;
+  max-height: 180px;
+  padding: 0;
   border: 0;
   outline: 0;
   resize: none;
   background: transparent;
   color: inherit;
   font-size: 15px;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .composer textarea::placeholder {
@@ -915,13 +941,56 @@ body.resizing {
   opacity: 1;
 }
 
+.composer-bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.composer-slash {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--t-fast), color var(--t-fast);
+}
+
+.composer-slash:hover {
+  background: #2c2c2c;
+  color: var(--text);
+}
+
+.composer-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .send {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -960,6 +1029,10 @@ body.resizing {
   background: #424242;
 }
 
+.send.stop:active {
+  background: #4a4a4a;
+}
+
 .send.stop .send-arrow {
   display: none;
 }
@@ -974,7 +1047,7 @@ body.resizing {
   flex-direction: row;
   align-items: center;
   gap: 10px;
-  margin: 14px 0 10px;
+  margin: 16px 0 12px;
   padding: 0 2px;
 }
 
@@ -988,7 +1061,9 @@ body.resizing {
   opacity: 0.95;
 }
 
-.activity-logo .pi-logo {
+.activity-logo .pi-logo,
+svg.activity-logo {
+  display: block;
   width: 18px;
   height: 18px;
 }
@@ -997,10 +1072,6 @@ body.resizing {
   flex: none;
   width: 18px;
   height: 18px;
-}
-
-svg.activity-logo {
-  display: block;
 }
 
 .activity-text {
@@ -1064,15 +1135,4 @@ textarea:focus-visible {
     animation: none !important;
     transition: none !important;
   }
-
-  .row,
-  .tool-result.open {
-    animation: none;
-  }
-
-  .status[data-state="connecting"] .dot {
-    animation: none;
-    opacity: 1;
-  }
-
 }

@@ -18,35 +18,57 @@
           <path fill="#F1BE58" d="M517.36 400H634.72V634.72H517.36Z"/>
         </svg>
         <span class="brand">pi</span>
-        <button class="icon-btn" id="sidebarToggle" type="button" title="Sidebar einklappen" aria-label="Sidebar einklappen">«</button>
+        <button class="icon-btn" id="sidebarToggle" type="button" title="Sidebar einklappen" aria-label="Sidebar einklappen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6"/>
+          </svg>
+        </button>
       </div>
+
       <button class="side-btn" id="newChat" type="button">Neuer Chat</button>
+
       <div class="side-label">Sessions</div>
       <div class="sessions" id="sessions"></div>
+
       <div class="spacer"></div>
+
       <div class="controls">
         <label class="control-row" for="model">
           <span class="control-label">Modell</span>
           <select id="model" title="Modell"></select>
         </label>
         <label class="control-row" for="think">
-          <span class="control-label">Thinking</span>
-          <select id="think" title="Thinking-Level"></select>
+          <span class="control-label">Reasoning</span>
+          <select id="think" title="Reasoning-Level"></select>
         </label>
       </div>
+
       <div class="status" id="status" data-state="connecting">
         <span class="dot"></span>
         <span id="statusText">Verbinde…</span>
       </div>
     </aside>
+
     <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
     <div class="resizer" id="resizer" title="Breite ziehen" aria-hidden="true"></div>
 
     <main class="main">
-      <button class="sidebar-open" id="sidebarOpen" type="button" title="Sidebar öffnen" aria-label="Sidebar öffnen" hidden>»</button>
+      <button class="sidebar-open" id="sidebarOpen" type="button" title="Sidebar öffnen" aria-label="Sidebar öffnen" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 18l6-6-6-6"/>
+        </svg>
+      </button>
+
       <div class="scroll" id="scroll">
         <div class="column" id="messages">
           <div class="empty" id="empty">
+            <div class="empty-mark" aria-hidden="true">
+              <svg class="pi-logo" viewBox="0 0 800 800">
+                <path fill="#F09082" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/>
+                <path fill="#4D9ABF" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/>
+                <path fill="#F1BE58" d="M517.36 400H634.72V634.72H517.36Z"/>
+              </svg>
+            </div>
             <p>Sag dem Roboter, was er tun soll.</p>
             <div class="chips">
               <button class="chip" type="button" data-text="Geh eine Sekunde vorwärts">Geh eine Sekunde vorwärts</button>
@@ -61,15 +83,21 @@
         <div class="column">
           <div class="slash" id="slash" hidden></div>
           <form class="composer" id="composer">
-            <textarea id="input" rows="1" placeholder="Nachricht an pi… (/ für Befehle)"></textarea>
-            <button class="send" id="sendBtn" type="submit" title="Senden" aria-label="Senden">
-              <svg class="send-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 19V5M5 12l7-7 7 7"/>
-              </svg>
-              <svg class="stop-square" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <rect x="7" y="7" width="10" height="10" rx="2"/>
-              </svg>
-            </button>
+            <div class="composer-input-row">
+              <textarea id="input" rows="1" placeholder="Nachricht an pi…"></textarea>
+            </div>
+            <div class="composer-bottom">
+              <button class="composer-slash" id="slashBtn" type="button" title="Befehle anzeigen (/)">/</button>
+              <span class="composer-hint" id="composerHint">/ für Befehle</span>
+              <button class="send" id="sendBtn" type="submit" title="Senden" aria-label="Senden">
+                <svg class="send-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 19V5M5 12l7-7 7 7"/>
+                </svg>
+                <svg class="stop-square" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="7" y="7" width="10" height="10" rx="2"/>
+                </svg>
+              </button>
+            </div>
           </form>
         </div>
       </div>

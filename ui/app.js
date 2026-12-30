@@ -20,6 +20,8 @@
   const modelSel = document.getElementById("model");
   const thinkSel = document.getElementById("think");
   const slashEl = document.getElementById("slash");
+  const slashBtnEl = document.getElementById("slashBtn");
+  const composerHintEl = document.getElementById("composerHint");
   const logoTemplate = document.getElementById("logo-template");
 
   const BUILTINS = [
@@ -43,6 +45,9 @@
   };
   const DETAIL_KEYS = ["path", "file_path", "command", "file", "pattern"];
 
+  const REASONING_EFFORT_KEY = "pi.reasoning.effort";
+  const DEFAULT_HINT = "/ für Befehle";
+
   const SIDEBAR_WIDTH_KEY = "pi.sidebar.width";
   const SIDEBAR_COLLAPSED_KEY = "pi.sidebar.collapsed";
   const SIDEBAR_DEFAULT_WIDTH = 200;
@@ -64,6 +69,8 @@
   let levels = [];
   let serverCommands = [];
   let state = { model: null, thinkingLevel: null, sessionFile: "", sessionId: "", sessionName: "" };
+  let effortRestored = false;  // stored reasoning effort applied once
+  let restoringEffort = false;
   let slashItems = [];
   let slashIndex = 0;
 
@@ -472,6 +479,71 @@
 
   // ---------------------------------------------------------- model / thinking
 
+  function knownEffort(level) {
+    if (typeof level !== "string" || !level) return false;
+    const eventLevels = Array.isArray(state && state.thinkingLevels) ? state.thinkingLevels : null;
+    if (eventLevels) return eventLevels.indexOf(level) >= 0;
+    return levels.indexOf(level) >= 0; // levels populate #think options once loaded
+  }
+
+  function updateComposerHint() {
+    if (!composerHintEl) return;
+    const model = state && state.model;
+    const level = state && state.thinkingLevel;
+    if (model && model.id && typeof level === "string" && level) {
+      let id = String(model.id);
+      const provider = model.provider ? String(model.provider) : "";
+      if (provider && id.indexOf(provider + "/") === 0) {
+        id = id.slice(provider.length + 1);
+      } else {
+        const slash = id.lastIndexOf("/");
+        if (slash >= 0 && slash < id.length - 1) id = id.slice(slash + 1);
+      }
+      if (id.length > 24) id = id.slice(0, 24);
+      composerHintEl.textContent = id + " · thinking: " + level;
+    } else {
+      composerHintEl.textContent = DEFAULT_HINT;
+    }
+  }
+
+  async function restoreStoredEffort() {
+    if (effortRestored || restoringEffort) return;
+    const stored = readStored(REASONING_EFFORT_KEY, "");
+    if (!stored || !knownEffort(stored)) return;
+    if (!state || typeof state.thinkingLevel !== "string" || !state.thinkingLevel) return;
+    effortRestored = true;
+    restoringEffort = true;
+    try {
+      if (stored !== state.thinkingLevel) {
+        const result = await postJson("/api/thinking", { level: stored });
+        if (!result.ok) {
+          refreshMeta();
+          return;
+        }
+        state.thinkingLevel = stored;
+        thinkSel.value = stored;
+      }
+      updateComposerHint();
+    } finally {
+      restoringEffort = false;
+    }
+  }
+
+  function syncStoredEffort(level) {
+    if (typeof level !== "string" || !level || restoringEffort) return;
+    const stored = readStored(REASONING_EFFORT_KEY, "");
+    if (!effortRestored && stored) {
+      if (!levels.length && !Array.isArray(state && state.thinkingLevels)) return; // wait until levels are loaded
+      if (knownEffort(stored) && stored !== level) {
+        restoreStoredEffort();
+        return;
+      }
+    }
+    effortRestored = true;
+    writeStored(REASONING_EFFORT_KEY, level);
+    updateComposerHint();
+  }
+
   function applyState(next) {
     state = next || state;
     if (state.model) {
@@ -493,6 +565,7 @@
       }
       thinkSel.value = state.thinkingLevel;
     }
+    updateComposerHint();
   }
 
   function renderModels() {
@@ -530,6 +603,7 @@
         levels = stateData.thinkingLevels || [];
         renderLevels();
         applyState(stateData.state);
+        syncStoredEffort(state.thinkingLevel);
       }
     } catch (err) {
       /* ignore */
@@ -656,7 +730,14 @@
         return true;
       }
       const result = await postJson("/api/thinking", { level: arg });
-      if (!result.ok) addSystemLine(result.error || "Level abgelehnt");
+      if (!result.ok) {
+        addSystemLine(result.error || "Level abgelehnt");
+      } else {
+        effortRestored = true;
+        writeStored(REASONING_EFFORT_KEY, arg);
+        state.thinkingLevel = arg;
+        updateComposerHint();
+      }
       return true;
     }
     return false;
@@ -679,6 +760,7 @@
         break;
       case "state":
         applyState(event);
+        syncStoredEffort(event.thinkingLevel);
         refreshMeta();
         break;
       case "assistant_delta": {
@@ -944,6 +1026,15 @@
     updateSlash();
   });
 
+  if (slashBtnEl) {
+    slashBtnEl.addEventListener("click", function () {
+      inputEl.focus();
+      if (!inputEl.value) inputEl.value = "/";
+      autoGrow();
+      updateSlash();
+    });
+  }
+
   inputEl.addEventListener("keydown", function (event) {
     if (!slashEl.hidden && slashItems.length) {
       if (event.key === "ArrowDown") {
@@ -988,15 +1079,23 @@
     if (!result.ok) {
       addSystemLine(result.error || "Modellwechsel fehlgeschlagen");
       refreshMeta();
+    } else {
+      updateComposerHint();
     }
   });
 
   thinkSel.addEventListener("change", async function () {
-    const result = await postJson("/api/thinking", { level: thinkSel.value });
+    const level = thinkSel.value;
+    const result = await postJson("/api/thinking", { level: level });
     if (!result.ok) {
       addSystemLine(result.error || "Level abgelehnt");
       refreshMeta();
+      return;
     }
+    effortRestored = true;
+    writeStored(REASONING_EFFORT_KEY, level);
+    state.thinkingLevel = level;
+    updateComposerHint();
   });
 
   Array.prototype.forEach.call(document.querySelectorAll(".chip"), function (chip) {
@@ -1007,6 +1106,7 @@
     });
   });
 
+  updateComposerHint();
   connect();
   refreshMeta();
   loadCommands();

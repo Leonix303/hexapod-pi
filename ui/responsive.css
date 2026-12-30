@@ -6,8 +6,7 @@
        sidebar is an overlay drawer: hidden when #app has .collapsed,
        visible when #app does NOT have .collapsed.
      - min-width: 861px  -> desktop, untouched (style.css only).
-   Palette/classes come from style.css; no external resources, no gradients,
-   no shadows, no blur, no !important.
+   Palette/classes come from style.css; flat solid colors, no external assets.
    ========================================================================== */
 
 /* 0. Base (all viewport sizes)
@@ -18,9 +17,6 @@
 .sidebar-backdrop {
   display: none;
 }
-
-/* NOTE: .app { height: 100vh; height: 100dvh; } already lives in style.css
-   (100vh as fallback, 100dvh where supported), so nothing to add here. */
 
 /* 1. Drawer / mobile mode — phone + tablet portrait (<= 860px)
    ========================================================================== */
@@ -83,6 +79,10 @@
     padding: 56px 12px 8px;
   }
 
+  .app.collapsed .scroll {
+    padding-top: 56px;
+  }
+
   .column {
     max-width: 100%;
   }
@@ -92,8 +92,16 @@
     padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
   }
 
+  .composer {
+    padding: 10px 8px 8px 14px;
+  }
+
   .bubble {
     max-width: 88%;
+  }
+
+  .bubble.bot {
+    max-width: 100%;
   }
 
   /* Touch targets: >= 40px tall (icon buttons also >= 40px wide). */
@@ -102,12 +110,14 @@
   .chip,
   .slash-item,
   .icon-btn,
-  .sidebar-open {
+  .sidebar-open,
+  .composer-slash {
     min-height: 40px;
   }
 
   .icon-btn,
-  .sidebar-open {
+  .sidebar-open,
+  .composer-slash {
     min-width: 40px;
   }
 
@@ -150,7 +160,10 @@
 
   .bubble {
     max-width: 92%;
-    font-size: 15px;
+  }
+
+  .bubble.bot {
+    max-width: 100%;
   }
 
   .md pre.md-pre {
@@ -165,11 +178,29 @@
 
   .chip {
     font-size: 12.5px;
-    padding: 6px 10px;
+    padding: 7px 11px;
   }
 
   .activity-text {
     font-size: 12.5px;
+  }
+
+  .dock {
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .empty {
+    padding-top: 44px;
+  }
+
+  .empty p {
+    font-size: 19px;
+  }
+
+  .empty-mark,
+  .empty-mark .pi-logo {
+    width: 34px;
+    height: 34px;
   }
 }
 
@@ -183,7 +214,11 @@
   }
 
   .scroll {
-    padding-top: 48px;
+    padding-top: 52px;
+  }
+
+  .app.collapsed .scroll {
+    padding-top: 52px;
   }
 }
 
@@ -193,19 +228,7 @@
    .sidebar stays a flex column of width var(--sidebar-width), .resizer works,
    .sidebar-backdrop stays display:none from the base rule. */
 
-/* 5. Touch devices — no hover-only transforms
-   ========================================================================== */
-@media (hover: none) {
-  /* style.css uses only background/color/border changes on hover for chips and
-     sessions; there are no hover transforms to disable. Rule kept explicit so
-     future hover transforms on these controls stay off on touch. */
-  .chip:hover,
-  .session:hover {
-    transform: none;
-  }
-}
-
-/* 6. Reduced motion
+/* 5. Reduced motion
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
   /* Drawer snaps open/closed instead of sliding. */
