@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>pi</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="responsive.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-head">
+        <svg class="pi-logo" viewBox="0 0 800 800" aria-hidden="true">
+          <path fill="#F09082" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/>
+          <path fill="#4D9ABF" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/>
+          <path fill="#F1BE58" d="M517.36 400H634.72V634.72H517.36Z"/>
+        </svg>
+        <span class="brand">pi</span>
+        <button class="icon-btn" id="sidebarToggle" type="button" title="Sidebar einklappen" aria-label="Sidebar einklappen">«</button>
+      </div>
+      <button class="side-btn" id="newChat" type="button">Neuer Chat</button>
+      <div class="side-label">Sessions</div>
+      <div class="sessions" id="sessions"></div>
+      <div class="spacer"></div>
+      <div class="controls">
+        <select id="model" title="Modell"></select>
+        <select id="think" title="Thinking-Level"></select>
+      </div>
+      <div class="status" id="status" data-state="connecting">
+        <span class="dot"></span>
+        <span id="statusText">Verbinde…</span>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+    <div class="resizer" id="resizer" title="Breite ziehen" aria-hidden="true"></div>
+
+    <main class="main">
+      <button class="sidebar-open" id="sidebarOpen" type="button" title="Sidebar öffnen" aria-label="Sidebar öffnen" hidden>»</button>
+      <div class="scroll" id="scroll">
+        <div class="column" id="messages">
+          <div class="empty" id="empty">
+            <p>Sag dem Roboter, was er tun soll.</p>
+            <div class="chips">
+              <button class="chip" type="button" data-text="Geh eine Sekunde vorwärts">Geh eine Sekunde vorwärts</button>
+              <button class="chip" type="button" data-text="Mach ein Foto">Mach ein Foto</button>
+              <button class="chip" type="button" data-text="Wie weit ist es bis zum Hindernis?">Wie weit ist es bis zum Hindernis?</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dock">
+        <div class="column">
+          <div class="slash" id="slash" hidden></div>
+          <form class="composer" id="composer">
+            <textarea id="input" rows="1" placeholder="Nachricht an pi… (/ für Befehle)"></textarea>
+            <button class="send" id="sendBtn" type="submit">Senden</button>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <template id="logo-template">
+    <svg class="pi-logo" viewBox="0 0 800 800" aria-hidden="true">
+      <path fill="#F09082" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/>
+      <path fill="#4D9ABF" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/>
+      <path fill="#F1BE58" d="M517.36 400H634.72V634.72H517.36Z"/>
+    </svg>
+  </template>
+
+  <script src="markdown.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

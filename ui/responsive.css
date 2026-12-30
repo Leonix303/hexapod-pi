@@ -1,0 +1,213 @@
+/* ==========================================================================
+   pi chat UI — responsive styles (phone / tablet)
+   Loads AFTER style.css: equal-specificity rules here win over desktop rules.
+   Breakpoint contract with app.js:
+     - max-width: 860px  -> drawer / mobile mode
+       sidebar is an overlay drawer: hidden when #app has .collapsed,
+       visible when #app does NOT have .collapsed.
+     - min-width: 861px  -> desktop, untouched (style.css only).
+   Palette/classes come from style.css; no external resources, no gradients,
+   no shadows, no blur, no !important.
+   ========================================================================== */
+
+/* 0. Base (all viewport sizes)
+   ========================================================================== */
+
+/* Backdrop element exists in the DOM at all times, but is only ever shown
+   in drawer mode while the sidebar is open (see section 1). */
+.sidebar-backdrop {
+  display: none;
+}
+
+/* NOTE: .app { height: 100vh; height: 100dvh; } already lives in style.css
+   (100vh as fallback, 100dvh where supported), so nothing to add here. */
+
+/* 1. Drawer / mobile mode — phone + tablet portrait (<= 860px)
+   ========================================================================== */
+@media (max-width: 860px) {
+
+  /* Sidebar becomes a fixed overlay panel, parked off-screen to the left.
+     Padding-bottom leaves room for the iOS home indicator. */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 40;
+    width: min(300px, 84vw);
+    max-width: 84vw;
+    flex-basis: auto;
+    padding: 14px 10px calc(14px + env(safe-area-inset-bottom));
+    transform: translateX(-105%);
+    transition: transform 220ms ease;
+    border-right: 1px solid var(--border);
+  }
+
+  /* Drawer open: #app has no .collapsed class -> slide the sidebar in. */
+  .app:not(.collapsed) .sidebar {
+    transform: translateX(0);
+  }
+
+  /* Override the desktop collapse rule (.app.collapsed .sidebar in style.css,
+     same specificity, loaded earlier): in drawer mode the closed state is
+     purely translateX(-105%) above — never width:0 / zero padding. */
+  .app.collapsed .sidebar {
+    width: min(300px, 84vw);
+    flex-basis: auto;
+    padding: 14px 10px calc(14px + env(safe-area-inset-bottom));
+    border-right-width: 1px;
+  }
+
+  /* Dimmed backdrop behind the open drawer; app.js closes on click.
+     When #app has .collapsed the rule does not match -> base display:none. */
+  .app:not(.collapsed) .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    background: rgba(0, 0, 0, 0.55);
+  }
+
+  /* Sidebar width is no longer drag-resizable on touch. */
+  .resizer {
+    display: none;
+  }
+
+  /* Main column takes the full width behind the drawer. */
+  .main {
+    width: 100%;
+  }
+
+  /* Top padding clears the sidebar-open button (top-left, absolute). */
+  .scroll {
+    padding: 56px 12px 8px;
+  }
+
+  .column {
+    max-width: 100%;
+  }
+
+  /* Composer dock: tighter sides + safe-area bottom inset. */
+  .dock {
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .bubble {
+    max-width: 88%;
+  }
+
+  /* Touch targets: >= 40px tall (icon buttons also >= 40px wide). */
+  .side-btn,
+  .session,
+  .chip,
+  .slash-item,
+  .icon-btn,
+  .sidebar-open {
+    min-height: 40px;
+  }
+
+  .icon-btn,
+  .sidebar-open {
+    min-width: 40px;
+  }
+
+  .send {
+    min-height: 40px;
+    padding: 9px 16px;
+  }
+
+  /* iOS zoom guard: inputs below 16px trigger auto-zoom on focus. */
+  .composer textarea {
+    font-size: 16px;
+  }
+
+  /* Sidebar-open button respects the notch / status bar. */
+  .sidebar-open {
+    top: calc(10px + env(safe-area-inset-top));
+    left: 10px;
+  }
+
+  /* Floating menus/results never eat more than 40% of the viewport height. */
+  .slash {
+    max-height: 40vh;
+  }
+
+  .tool-result {
+    max-height: 40vh;
+  }
+}
+
+/* 2. Small phones (<= 520px)
+   ========================================================================== */
+@media (max-width: 520px) {
+
+  .scroll {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .bubble {
+    max-width: 92%;
+    font-size: 15px;
+  }
+
+  .md pre.md-pre {
+    padding: 10px;
+    font-size: 12px;
+  }
+
+  /* Keep model/status visible: sessions list takes less vertical room. */
+  .sessions {
+    max-height: 42vh;
+  }
+
+  .chip {
+    font-size: 12.5px;
+    padding: 6px 10px;
+  }
+
+  .activity-text {
+    font-size: 12.5px;
+  }
+}
+
+/* 3. Phones in landscape (<= 860px wide and landscape)
+   ========================================================================== */
+@media (max-width: 860px) and (orientation: landscape) {
+
+  /* Very little vertical space: shrink scrollable panels further. */
+  .sessions {
+    max-height: 30vh;
+  }
+
+  .scroll {
+    padding-top: 48px;
+  }
+}
+
+/* 4. Desktop (> 860px)
+   ========================================================================== */
+/* Intentionally empty: style.css alone defines the desktop layout.
+   .sidebar stays a flex column of width var(--sidebar-width), .resizer works,
+   .sidebar-backdrop stays display:none from the base rule. */
+
+/* 5. Touch devices — no hover-only transforms
+   ========================================================================== */
+@media (hover: none) {
+  /* style.css uses only background/color/border changes on hover for chips and
+     sessions; there are no hover transforms to disable. Rule kept explicit so
+     future hover transforms on these controls stay off on touch. */
+  .chip:hover,
+  .session:hover {
+    transform: none;
+  }
+}
+
+/* 6. Reduced motion
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  /* Drawer snaps open/closed instead of sliding. */
+  .sidebar {
+    transition: none;
+  }
+}
