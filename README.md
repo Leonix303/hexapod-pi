@@ -108,6 +108,19 @@ sudo python3 robot_daemon.py --freenove ~/Downloads/Freenove/Freenove_Big_Hexapo
 - **nicht** gleichzeitig `main.py` laufen lassen (gleiche Ports)
 - braucht die Freenove-`Code/Server`-Dateien (wird automatisch gesucht, sonst `--freenove` angeben)
 
+### Autostart + wenig Ressourcen
+
+```bash
+bash install_pi_service.sh
+```
+
+Installiert `robot_daemon.py` als systemd-Service `hexapod-daemon`: startet beim Booten, wird bei Absturz nach 2 s neu gestartet (`Restart=always`), läuft mit `Nice=-5` (etwas Vorrang). Logs: `journalctl -u hexapod-daemon -f`.
+
+Im Daemon eingebaut, damit er dauerhaft leicht läuft:
+- Der Control-Loop schläft im Leerlauf (das Freenove-Original dreht mit **100 % CPU**); Fehler werden geloggt statt den Thread zu töten.
+- Die Kamera streamt nur während eines Fotos und wird danach gestoppt (kein Dauer-Encoding).
+- Watchdog startet den Control-Thread neu, falls er doch mal stirbt.
+
 ## Verbindung zum Roboter (wichtig)
 
 - Der Freenove-Server nimmt pro Start **nur einen Client** an. Sobald der Client trennt, ist Port 5002 tot, bis `main.py` neu startet.

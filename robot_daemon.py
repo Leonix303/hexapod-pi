@@ -21,6 +21,7 @@ import struct
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 
 try:
@@ -92,16 +93,91 @@ def find_freenove_dir(explicit: str | None) -> Path:
     )
 
 
+def install_patched_monitor(fv_control, cmd) -> None:
+    """Ersetzt Control.condition_monitor durch eine Version, die
+    - im Leerlauf schlaeft (das Original dreht mit 100 % CPU)
+    - Fehler abfaengt und loggt, statt den Thread zu toeten."""
+
+    def condition_monitor(self):
+        while True:
+            try:
+                if (time.time() - self.timeout) > 10 and self.timeout != 0 and self.command_queue[0] == "":
+                    self.timeout = time.time()
+                    self.relax(True)
+                    self.status_flag = 0x00
+                if cmd.CMD_POSITION in self.command_queue and len(self.command_queue) == 4:
+                    if self.status_flag != 0x01:
+                        self.relax(False)
+                    x = self.restrict_value(int(self.command_queue[1]), -40, 40)
+                    y = self.restrict_value(int(self.command_queue[2]), -40, 40)
+                    z = self.restrict_value(int(self.command_queue[3]), -20, 20)
+                    self.move_position(x, y, z)
+                    self.status_flag = 0x01
+                    self.command_queue = ["", "", "", "", "", ""]
+                elif cmd.CMD_ATTITUDE in self.command_queue and len(self.command_queue) == 4:
+                    if self.status_flag != 0x02:
+                        self.relax(False)
+                    roll = self.restrict_value(int(self.command_queue[1]), -15, 15)
+                    pitch = self.restrict_value(int(self.command_queue[2]), -15, 15)
+                    yaw = self.restrict_value(int(self.command_queue[3]), -15, 15)
+                    points = self.calculate_posture_balance(roll, pitch, yaw)
+                    self.transform_coordinates(points)
+                    self.set_leg_angles()
+                    self.status_flag = 0x02
+                    self.command_queue = ["", "", "", "", "", ""]
+                elif cmd.CMD_MOVE in self.command_queue and len(self.command_queue) == 6:
+                    if self.command_queue[2] == "0" and self.command_queue[3] == "0":
+                        self.run_gait(self.command_queue)
+                        self.command_queue = ["", "", "", "", "", ""]
+                    else:
+                        if self.status_flag != 0x03:
+                            self.relax(False)
+                        self.run_gait(self.command_queue)
+                        self.status_flag = 0x03
+                elif cmd.CMD_BALANCE in self.command_queue and len(self.command_queue) == 2:
+                    if self.command_queue[1] == "1":
+                        self.command_queue = ["", "", "", "", "", ""]
+                        if self.status_flag != 0x04:
+                            self.relax(False)
+                        self.status_flag = 0x04
+                        self.imu6050()
+                elif cmd.CMD_CALIBRATION in self.command_queue:
+                    self.timeout = 0
+                    self.calibrate()
+                    self.set_leg_angles()
+                    if len(self.command_queue) >= 2:
+                        legs = {"one": 0, "two": 1, "three": 2, "four": 3, "five": 4, "six": 5}
+                        if self.command_queue[1] in legs and len(self.command_queue) >= 5:
+                            idx = legs[self.command_queue[1]]
+                            self.calibration_leg_positions[idx][0] = int(self.command_queue[2])
+                            self.calibration_leg_positions[idx][1] = int(self.command_queue[3])
+                            self.calibration_leg_positions[idx][2] = int(self.command_queue[4])
+                            self.calibrate()
+                            self.set_leg_angles()
+                        elif self.command_queue[1] == "save":
+                            self.save_to_txt(self.calibration_leg_positions, "point")
+                    self.command_queue = ["", "", "", "", "", ""]
+                else:
+                    time.sleep(0.004)
+            except Exception:
+                log("Control-Fehler:\n" + traceback.format_exc())
+                time.sleep(0.2)
+
+    fv_control.Control.condition_monitor = condition_monitor
+
+
 class RobotDaemon:
     def __init__(self, freenove_dir: Path, cmd_port: int, video_port: int, host: str) -> None:
         os.chdir(freenove_dir)
         sys.path.insert(0, str(freenove_dir))
-        import server as freenove_server
+        import control as fv_control
         from command import COMMAND as cmd
         try:
             from Thread import stop_thread
         except Exception:
             stop_thread = None
+        install_patched_monitor(fv_control, cmd)
+        import server as freenove_server
         self.cmd = cmd
         self.stop_thread = stop_thread
         self.srv = freenove_server.Server()
@@ -248,10 +324,16 @@ class RobotDaemon:
                 if not getattr(cam, "streaming", False):
                     cam.start_stream()
                     time.sleep(0.3)
-                return cam.get_frame()
+                frame = cam.get_frame()
             except Exception as exc:
                 log("Kamera-Fehler: %r" % (exc,))
-                return None
+                frame = None
+            finally:
+                try:
+                    cam.stop_stream()
+                except Exception:
+                    pass
+            return frame
 
     def _serve_video_client(self, conn: socket.socket) -> None:
         try:
