@@ -45,7 +45,7 @@ Browser (Chat)  ──HTTP/SSE──▶  ui/server.py (Port 8765)
 D:\hexapod-pi\chat.cmd
 ```
 
-- Öffnet den Browser auf `http://127.0.0.1:8765/` und zeigt im Konsolenfenster zusätzlich die Netzwerk-Adresse (`http://<PC-IP>:8765/?token=...`) – damit geht der Chat auch vom Handy/Tablet im selben WLAN. Der Token steckt in der Adresse, wird als Cookie gespeichert und schützt die API vor fremden Geräten/Websites.
+- Öffnet den Browser auf `http://127.0.0.1:8765/` und zeigt im Konsolenfenster zusätzlich die Netzwerk-Adresse (`http://<PC-IP>:8765/`) – damit geht der Chat auch vom Handy/Tablet im selben WLAN. Ohne Token; jeder im selben Netz kann den Chat und damit den Roboter bedienen.
 - Der Chat startet **ruhig**: Der Agent legt erst los, wenn du die erste Nachricht schickst. Erst dann wird der Hexapod-Skill mitgeladen.
 - **Roboter:** Auf dem Pi muss der Roboter-Server laufen – am besten `robot_daemon.py` (siehe unten, Autostart per `install_pi_service.sh`), alternativ das Original `sudo python main.py`.
 

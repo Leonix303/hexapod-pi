@@ -11,7 +11,6 @@ import collections
 import json
 import os
 import queue
-import secrets
 import shutil
 import signal
 import socket
@@ -22,7 +21,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 INDEX_HTML = PROJECT_DIR / "ui" / "index.html"
@@ -38,7 +37,6 @@ HEXAPOD_SCRIPT = PROJECT_DIR / "skill" / "scripts" / "hexapod.py"
 
 HOST = "0.0.0.0"
 PORT = 8765
-AUTH_TOKEN = os.environ.get("HEXAPOD_TOKEN") or secrets.token_urlsafe(12)
 PI_FALLBACK = r"D:\pi\agent\bin\pi.cmd"
 AGENT_DIR_FALLBACK = r"D:\pi\agent"
 AGENT_DIR = Path(os.environ.get("PI_CODING_AGENT_DIR") or AGENT_DIR_FALLBACK)
@@ -1038,49 +1036,9 @@ class ChatHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"ok": False, "error": "JSON erwartet"})
             return None
 
-    # ------------------------------------------------------------ auth
-    def _token_from_request(self) -> str:
-        header = self.headers.get("X-Hexapod-Token")
-        if header:
-            return header.strip()
-        cookie = self.headers.get("Cookie") or ""
-        for part in cookie.split(";"):
-            part = part.strip()
-            if part.startswith("hexapod_token="):
-                return part.split("=", 1)[1].strip()
-        query = parse_qs(urlsplit(self.path).query)
-        return (query.get("token") or [""])[0].strip()
-
-    def _is_local_client(self) -> bool:
-        try:
-            return self.client_address[0] in ("127.0.0.1", "::1")
-        except (IndexError, TypeError):
-            return False
-
-    def _origin_ok(self) -> bool:
-        origin = self.headers.get("Origin")
-        if not origin:
-            return True
-        try:
-            host = (urlsplit(origin).hostname or "").lower()
-        except ValueError:
-            return False
-        if host in ("127.0.0.1", "localhost"):
-            return True
-        host_header = (self.headers.get("Host") or "").split(":")[0].lower()
-        return host == host_header or host == lan_ip().lower()
-
-    def _authorized(self) -> bool:
-        if self._token_from_request() == AUTH_TOKEN:
-            return True
-        return self._is_local_client() and self._origin_ok()
-
     # ------------------------------------------------------------ GET
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path.startswith("/api/") and not self._authorized():
-            self._send_json(401, {"ok": False, "error": "nicht berechtigt"})
-            return
         if path in ("/", "/index.html"):
             self._serve_index()
         elif path == "/api/health":
@@ -1110,21 +1068,6 @@ class ChatHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"ok": False, "error": "not found"})
 
     def _serve_index(self) -> None:
-        if not self._authorized():
-            query_token = (parse_qs(urlsplit(self.path).query).get("token") or [""])[0]
-            if query_token and query_token == AUTH_TOKEN:
-                try:
-                    data = INDEX_HTML.read_bytes()
-                except OSError:
-                    self._send_bytes(404, "text/plain; charset=utf-8", b"ui/index.html not found\n")
-                    return
-                self._send_bytes(200, "text/html; charset=utf-8", data, {
-                    "Set-Cookie": "hexapod_token=%s; Path=/; SameSite=Lax; Max-Age=31536000" % AUTH_TOKEN,
-                })
-                return
-            self._send_bytes(401, "text/plain; charset=utf-8",
-                             "Token fehlt. Bitte die Adresse mit ?token=... aus dem Server-Fenster oeffnen.\n".encode("utf-8"))
-            return
         try:
             data = INDEX_HTML.read_bytes()
         except OSError:
@@ -1183,10 +1126,6 @@ class ChatHandler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ POST
     def do_POST(self):
         path = urlsplit(self.path).path
-        if path.startswith("/api/") and not self._authorized():
-            self._drain_body()
-            self._send_json(401, {"ok": False, "error": "nicht berechtigt"})
-            return
         if path == "/api/send":
             payload = self._read_json()
             if payload is None:
@@ -1284,7 +1223,7 @@ def main() -> int:
     log(f"lokal:   http://127.0.0.1:{PORT}/")
     lan = lan_ip()
     if lan:
-        log(f"im Netz: http://{lan}:{PORT}/?token={AUTH_TOKEN}")
+        log(f"im Netz: http://{lan}:{PORT}/")
     pi.start()
     try:
         server.serve_forever(poll_interval=0.25)
