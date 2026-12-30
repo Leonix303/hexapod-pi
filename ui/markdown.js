@@ -46,7 +46,7 @@
     var i = 0;
 
     while (i < lines.length) {
-      if (!/^\s*```(.*)$/.test(lines[i])) {
+      if (!/^\s*```[^`]*$/.test(lines[i])) {
         out.push(lines[i]);
         i++;
         continue;

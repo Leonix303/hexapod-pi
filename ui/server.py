@@ -748,18 +748,21 @@ class PiProcess:
         self._mark_skill_sent(message)
         return 200, {"ok": True}
 
-    def abort(self) -> dict:
+    def abort(self) -> tuple[int, dict]:
         if not self.is_running():
-            return {"ok": True}
+            return 503, {"ok": False, "error": "pi laeuft nicht"}
         rec = self.request({"type": "abort"}, timeout=15.0)
-        if rec is not None and rec.get("success"):
-            with self._lock:
-                still_busy = self.busy
-                if still_busy:
-                    self.busy = False
+        if rec is None:
+            return 503, {"ok": False, "error": "keine Antwort von pi"}
+        if not rec.get("success"):
+            return 502, {"ok": False, "error": str(rec.get("error") or "Stopp abgelehnt")}
+        with self._lock:
+            still_busy = self.busy
             if still_busy:
-                self.broadcast({"type": "busy", "busy": False})
-        return {"ok": True}
+                self.busy = False
+        if still_busy:
+            self.broadcast({"type": "busy", "busy": False})
+        return 200, {"ok": True}
 
     # ------------------------------------------------------------ sessions / model / state
     def _parse_history(self, messages) -> list[dict]:
@@ -1196,7 +1199,8 @@ class ChatHandler(BaseHTTPRequestHandler):
             self._send_json(status, obj)
         elif path == "/api/abort":
             self._drain_body()
-            self._send_json(200, self.pi.abort())
+            status, obj = self.pi.abort()
+            self._send_json(status, obj)
         elif path == "/api/session/new":
             self._drain_body()
             status, obj = self.pi.new_session()

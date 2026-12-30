@@ -95,6 +95,76 @@ def find_freenove_dir(explicit: str | None) -> Path:
     )
 
 
+def install_patched_led(fv_led) -> None:
+    """Ersetzt Led.process_light_command: Animationen (Modi 2-5) laufen mit
+    Stop-Event weiter, statt per stop_thread() hart gekillt zu werden."""
+
+    def process_light_command(self, data):
+        old_mode = self.led_mode
+        if len(data) < 4:
+            self.led_mode = data[1]
+        else:
+            for i in range(3):
+                self.received_color[i] = int(data[i + 1])
+        ev = getattr(self, "_stop_event", None)
+
+        def stop() -> bool:
+            return bool(ev and ev.is_set())
+
+        def wait(seconds: float) -> bool:
+            if ev is not None:
+                return ev.wait(seconds)
+            time.sleep(seconds)
+            return False
+
+        if self.led_mode == "0":
+            self.color_wipe([0, 0, 0])
+            self.led_mode = old_mode
+        elif self.led_mode == "1":
+            self.led_index(0x7f, self.received_color[0], self.received_color[1], self.received_color[2])
+        elif self.led_mode == "2":
+            while not stop():
+                for color in ([255, 0, 0], [0, 255, 0], [0, 0, 255]):
+                    for i in range(self.strip.get_led_count()):
+                        if stop():
+                            return
+                        self.strip.set_led_rgb_data(i, color)
+                        self.strip.show()
+                        if wait(0.05):
+                            return
+        elif self.led_mode == "3":
+            count = self.strip.get_led_count()
+            while not stop():
+                for i in range(count):
+                    for q in range(3):
+                        self.strip.set_led_rgb_data((i + q * 4) % count, self.received_color)
+                    self.strip.show()
+                    if wait(0.05):
+                        return
+                    for q in range(3):
+                        self.strip.set_led_rgb_data((i + q * 4) % count, [0, 0, 0])
+        elif self.led_mode == "4":
+            count = self.strip.get_led_count()
+            while not stop():
+                for j in range(256):
+                    for i in range(count):
+                        self.strip.set_led_rgb_data(i, self.wheel((i + j) & 255))
+                    self.strip.show()
+                    if wait(0.02):
+                        return
+        elif self.led_mode == "5":
+            count = self.strip.get_led_count()
+            while not stop():
+                for j in range(256):
+                    for i in range(count):
+                        self.strip.set_led_rgb_data(i, self.wheel((int(i * 256 / count) + j) & 255))
+                    self.strip.show()
+                    if wait(0.02):
+                        return
+
+    fv_led.Led.process_light_command = process_light_command
+
+
 def install_patched_monitor(fv_control, cmd) -> None:
     """Ersetzt Control.condition_monitor durch eine Version, die
     - im Leerlauf schlaeft (das Original dreht mit 100 % CPU)
@@ -102,6 +172,7 @@ def install_patched_monitor(fv_control, cmd) -> None:
 
     def condition_monitor(self):
         while True:
+            self._last_tick = time.time()
             try:
                 if (time.time() - self.timeout) > 10 and self.timeout != 0 and self.command_queue[0] == "":
                     self.timeout = time.time()
@@ -180,6 +251,8 @@ class RobotDaemon:
             from Thread import stop_thread
         except Exception:
             stop_thread = None
+        import led as fv_led
+        install_patched_led(fv_led)
         install_patched_monitor(fv_control, cmd)
         import server as freenove_server
         self.cmd = cmd
@@ -198,14 +271,15 @@ class RobotDaemon:
     # ---------------------------------------------------------- commands
     def _start_led(self, parts) -> None:
         with self._led_lock:
-            if self.led_thread is not None and self.stop_thread is not None:
-                try:
-                    self.stop_thread(self.led_thread)
-                except Exception:
-                    pass
-            thread = threading.Thread(
-                target=self.srv.led_controller.process_light_command, args=(parts,), daemon=True
-            )
+            led = self.srv.led_controller
+            old_event = getattr(led, "_stop_event", None)
+            if old_event is not None:
+                old_event.set()
+            previous = self.led_thread
+            if previous is not None and previous.is_alive():
+                previous.join(timeout=1.5)
+            led._stop_event = threading.Event()
+            thread = threading.Thread(target=led.process_light_command, args=(parts,), daemon=True)
             self.led_thread = thread
             thread.start()
 
@@ -299,12 +373,16 @@ class RobotDaemon:
             log("Client getrennt (Server laeuft weiter)")
 
     def watchdog(self) -> None:
-        """Startet den Control-Thread neu, falls er durch eine Exception gestorben ist."""
+        """Startet den Control-Thread neu, falls er tot ist oder haengt (kein Heartbeat)."""
         while True:
             time.sleep(2.0)
             thread = self.control.condition_thread
-            if not thread.is_alive():
-                log("Control-Thread war tot -> neu gestartet")
+            last = getattr(self.control, "_last_tick", None)
+            stuck = last is not None and (time.time() - last) > 30.0
+            if not thread.is_alive() or stuck:
+                log("Control-Thread %s -> neu gestartet" % ("haengt" if stuck else "war tot"))
+                self.control._last_tick = time.time()
+                self.control.command_queue = ["", "", "", "", "", ""]
                 self.control.condition_thread = threading.Thread(
                     target=self.control.condition_monitor, daemon=True, name="control-monitor"
                 )
