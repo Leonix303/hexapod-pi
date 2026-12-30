@@ -31,6 +31,7 @@ Browser (Chat)  ──HTTP/SSE──▶  ui/server.py (Port 8765)
 | `skill/host.txt` | IP des Roboter-Pi (eine Zeile) |
 | `skill/scripts/hexapod.py` | CLI: schickt Befehle per TCP an den Roboter (Bridge oder direkt) |
 | `extension/hexapod.ts` | pi-Extension: registriert die 24 Tools `hexapod_*` |
+| `robot_daemon.py` | Läuft auf dem **Roboter-Pi**: ersetzt `main.py`, nimmt jederzeit neue Verbindungen an, Fotos beliebig oft |
 
 ## Voraussetzungen
 
@@ -91,6 +92,21 @@ Alle Tools rufen `skill/scripts/hexapod.py` auf. `seconds` ist optional (Standar
 | `hexapod_sequence(steps=[...])` | mehrere Aktionen in **einem** Aufruf, z. B. `[{"action":"forward","seconds":3},{"action":"led","r":0,"g":0,"b":255},{"action":"stop"}]` – deutlich schneller als viele Einzel-Tools |
 
 Aktionen für `hexapod_sequence`: `forward`, `backward`, `left`, `right`, `turn_left`, `turn_right`, `move`, `stop`, `wait`, `led`, `led_mode`, `buzzer`, `pose`, `attitude`, `balance`, `camera`, `servo`, `power`, `photo`, `distance`, `battery`, `faster`, `slower`, `speed`.
+
+## Auf dem Pi: `robot_daemon.py`
+
+Statt des Freenove-`main.py` (das nach dem ersten Client tot ist) kann auf dem Pi der Daemon laufen:
+
+```bash
+sudo python3 robot_daemon.py
+# falls der Freenove-Ordner woanders liegt:
+sudo python3 robot_daemon.py --freenove ~/Downloads/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server
+```
+
+- gleiches Protokoll: Befehle auf Port **5002**, Video auf Port **8002** (jedes Mal ein frisches JPEG)
+- akzeptiert neue Verbindungen jederzeit → kein Neustart mehr nötig, wenn der Chat schließt
+- **nicht** gleichzeitig `main.py` laufen lassen (gleiche Ports)
+- braucht die Freenove-`Code/Server`-Dateien (wird automatisch gesucht, sonst `--freenove` angeben)
 
 ## Verbindung zum Roboter (wichtig)
 

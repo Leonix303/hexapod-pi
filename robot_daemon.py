@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""robot_daemon.py - Roboter-Server fuer den Raspberry Pi.
+
+Ersetzt den Freenove-Server (main.py) durch eine Version, die
+- neue Verbindungen jederzeit annimmt (Freenove nimmt nur EINEN Client pro Start an)
+- dasselbe Text-Protokoll auf Port 5002 spricht (CMD_MOVE#..., CMD_LED#..., ...)
+- die Kamera auf Port 8002 als einzelne JPEG-Frames ausliefert, so oft man will
+
+Auf dem Pi starten (statt `sudo python main.py`):
+    sudo python3 robot_daemon.py
+    sudo python3 robot_daemon.py --freenove ~/Downloads/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+from pathlib import Path
+
+DEFAULT_FREENOVE_PATHS = [
+    "~/Downloads/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
+    "~/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
+    "~/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
+    "~/hexapod/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
+    "~/hexapod-pi/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
+]
+NEEDED = ("server.py", "control.py", "camera.py", "command.py")
+
+
+def log(msg: str) -> None:
+    print("[robot] %s" % msg, flush=True)
+
+
+def find_freenove_dir(explicit: str | None) -> Path:
+    candidates = []
+    if explicit:
+        candidates.append(explicit)
+    env = os.environ.get("HEXAPOD_FREENOVE")
+    if env:
+        candidates.append(env)
+    candidates.extend(DEFAULT_FREENOVE_PATHS)
+    for cand in candidates:
+        path = Path(os.path.expanduser(cand)).resolve()
+        if all((path / name).is_file() for name in NEEDED):
+            return path
+    raise SystemExit(
+        "Freenove-Ordner (Code/Server) nicht gefunden. Bitte angeben:\n"
+        "  sudo python3 robot_daemon.py --freenove /pfad/zu/Code/Server\n"
+        "Gesucht in:\n  " + "\n  ".join(str(Path(os.path.expanduser(c)).resolve()) for c in candidates)
+    )
+
+
+class RobotDaemon:
+    def __init__(self, freenove_dir: Path, cmd_port: int, video_port: int, host: str) -> None:
+        os.chdir(freenove_dir)
+        sys.path.insert(0, str(freenove_dir))
+        import server as freenove_server
+        from command import COMMAND as cmd
+        try:
+            from Thread import stop_thread
+        except Exception:
+            stop_thread = None
+        self.cmd = cmd
+        self.stop_thread = stop_thread
+        self.srv = freenove_server.Server()
+        self.control = self.srv.control_system
+        self.host = host
+        self.cmd_port = cmd_port
+        self.video_port = video_port
+        self.is_servo_relaxed = False
+        self.led_thread = None
+        self._led_lock = threading.Lock()
+        self._cam_lock = threading.Lock()
+        log("Freenove-Server geladen: %s" % freenove_dir)
+
+    # ---------------------------------------------------------- commands
+    def _start_led(self, parts) -> None:
+        with self._led_lock:
+            if self.led_thread is not None and self.stop_thread is not None:
+                try:
+                    self.stop_thread(self.led_thread)
+                except Exception:
+                    pass
+            thread = threading.Thread(
+                target=self.srv.led_controller.process_light_command, args=(parts,), daemon=True
+            )
+            self.led_thread = thread
+            thread.start()
+
+    def handle_command(self, line: str, conn: socket.socket) -> None:
+        parts = line.split("#")
+        if not parts or parts[0] == "":
+            return
+        cmd = self.cmd
+        try:
+            if cmd.CMD_BUZZER in parts:
+                self.srv.buzzer_controller.set_state(parts[1] == "1")
+            elif cmd.CMD_POWER in parts:
+                voltage = self.srv.adc_sensor.read_battery_voltage()
+                self.send_line(conn, "%s#%s#%s" % (cmd.CMD_POWER, voltage[0], voltage[1]))
+            elif cmd.CMD_LED in parts or cmd.CMD_LED_MOD in parts:
+                self._start_led(parts)
+            elif cmd.CMD_SONIC in parts:
+                dist = self.srv.ultrasonic_sensor.get_distance()
+                self.send_line(conn, "%s#%s" % (cmd.CMD_SONIC, dist))
+            elif cmd.CMD_HEAD in parts:
+                if len(parts) == 3:
+                    self.srv.servo_controller.set_servo_angle(int(parts[1]), int(parts[2]))
+            elif cmd.CMD_CAMERA in parts:
+                if len(parts) == 3:
+                    x = self.control.restrict_value(int(parts[1]), 50, 180)
+                    y = self.control.restrict_value(int(parts[2]), 0, 180)
+                    self.srv.servo_controller.set_servo_angle(0, x)
+                    self.srv.servo_controller.set_servo_angle(1, y)
+            elif cmd.CMD_RELAX in parts:
+                self.is_servo_relaxed = not self.is_servo_relaxed
+                self.control.relax(self.is_servo_relaxed)
+            elif cmd.CMD_SERVOPOWER in parts:
+                if parts[1] == "0":
+                    self.control.servo_power_disable.on()
+                else:
+                    self.control.servo_power_disable.off()
+            else:
+                self.control.command_queue = parts
+                self.control.timeout = time.time()
+        except Exception as exc:
+            log("Befehl '%s' fehlgeschlagen: %r" % (line, exc))
+
+    @staticmethod
+    def send_line(conn: socket.socket, line: str) -> None:
+        try:
+            conn.sendall((line + "\n").encode("utf-8"))
+        except OSError:
+            pass
+
+    # ---------------------------------------------------------- sockets
+    def _serve_client(self, conn: socket.socket) -> None:
+        try:
+            peer = conn.getpeername()
+        except OSError:
+            peer = "?"
+        log("Client verbunden: %s" % (peer,))
+        buf = b""
+        try:
+            while True:
+                data = conn.recv(1024)
+                if not data:
+                    break
+                buf += data
+                while b"\n" in buf:
+                    raw, buf = buf.split(b"\n", 1)
+                    line = raw.decode("utf-8", "replace").strip()
+                    if line:
+                        self.handle_command(line, conn)
+        except OSError:
+            pass
+        finally:
+            try:
+                conn.close()
+            except OSError:
+                pass
+            log("Client getrennt (Server laeuft weiter)")
+
+    def serve_commands(self) -> None:
+        srv = socket.socket()
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind((self.host, self.cmd_port))
+        srv.listen(8)
+        log("Befehle: Port %d" % self.cmd_port)
+        while True:
+            conn, _ = srv.accept()
+            threading.Thread(target=self._serve_client, args=(conn,), daemon=True).start()
+
+    # ---------------------------------------------------------- camera
+    def grab_frame(self):
+        cam = self.srv.camera_device
+        with self._cam_lock:
+            try:
+                if not getattr(cam, "streaming", False):
+                    cam.start_stream()
+                    time.sleep(0.3)
+                return cam.get_frame()
+            except Exception as exc:
+                log("Kamera-Fehler: %r" % (exc,))
+                return None
+
+    def _serve_video_client(self, conn: socket.socket) -> None:
+        try:
+            frame = self.grab_frame()
+            if frame:
+                conn.sendall(struct.pack("<I", len(frame)) + frame)
+        except OSError:
+            pass
+        finally:
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+    def serve_video(self) -> None:
+        srv = socket.socket()
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            srv.bind((self.host, self.video_port))
+            srv.listen(8)
+        except OSError as exc:
+            log("Video-Port %d nicht verfuegbar: %r" % (self.video_port, exc))
+            return
+        log("Video:   Port %d" % self.video_port)
+        while True:
+            conn, _ = srv.accept()
+            threading.Thread(target=self._serve_video_client, args=(conn,), daemon=True).start()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Hexapod robot daemon (Raspberry Pi)")
+    parser.add_argument("--freenove", help="Pfad zum Freenove-Ordner Code/Server")
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--cmd-port", type=int, default=5002)
+    parser.add_argument("--video-port", type=int, default=8002)
+    parser.add_argument("--no-video", action="store_true", help="keinen Video-Server starten")
+    args = parser.parse_args()
+
+    freenove = find_freenove_dir(args.freenove)
+    daemon = RobotDaemon(freenove, args.cmd_port, args.video_port, args.host)
+
+    if not args.no_video:
+        threading.Thread(target=daemon.serve_video, daemon=True).start()
+    try:
+        daemon.serve_commands()
+    except KeyboardInterrupt:
+        log("beendet")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
