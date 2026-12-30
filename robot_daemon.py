@@ -48,6 +48,14 @@ def find_freenove_dir(explicit: str | None) -> Path:
         path = Path(os.path.expanduser(cand)).resolve()
         if all((path / name).is_file() for name in NEEDED):
             return path
+    # Fallback: Downloads (und Home) nach Code/Server durchsuchen
+    for root in (Path.home() / "Downloads", Path.home()):
+        if not root.is_dir():
+            continue
+        for control in root.rglob("control.py"):
+            path = control.parent
+            if all((path / name).is_file() for name in NEEDED):
+                return path.resolve()
     raise SystemExit(
         "Freenove-Ordner (Code/Server) nicht gefunden. Bitte angeben:\n"
         "  sudo python3 robot_daemon.py --freenove /pfad/zu/Code/Server\n"
