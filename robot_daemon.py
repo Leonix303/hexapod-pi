@@ -22,12 +22,18 @@ import threading
 import time
 from pathlib import Path
 
+try:
+    import pwd
+except ImportError:
+    pwd = None
+
 DEFAULT_FREENOVE_PATHS = [
-    "~/Downloads/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
-    "~/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
-    "~/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
-    "~/hexapod/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
-    "~/hexapod-pi/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
+    "Downloads/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
+    "Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
+    "Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
+    "Downloads/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
+    "hexapod/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
+    "hexapod-pi/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi-master/Code/Server",
 ]
 NEEDED = ("server.py", "control.py", "camera.py", "command.py")
 
@@ -36,22 +42,44 @@ def log(msg: str) -> None:
     print("[robot] %s" % msg, flush=True)
 
 
+def home_dirs() -> list[Path]:
+    """Auch unter sudo das Home des echten Nutzers beruecksichtigen."""
+    homes: list[Path] = []
+    for candidate in (Path.home(),):
+        if candidate.is_dir() and candidate not in homes:
+            homes.append(candidate)
+    sudo_user = os.environ.get("SUDO_USER")
+    if sudo_user and pwd is not None:
+        try:
+            real_home = Path(pwd.getpwnam(sudo_user).pw_dir).resolve()
+            if real_home.is_dir() and real_home not in homes:
+                homes.insert(0, real_home)
+        except KeyError:
+            pass
+    return homes
+
+
 def find_freenove_dir(explicit: str | None) -> Path:
-    candidates = []
+    homes = home_dirs()
+    candidates: list[Path] = []
     if explicit:
-        candidates.append(explicit)
+        candidates.append(Path(os.path.expanduser(explicit)).resolve())
     env = os.environ.get("HEXAPOD_FREENOVE")
     if env:
-        candidates.append(env)
-    candidates.extend(DEFAULT_FREENOVE_PATHS)
-    for cand in candidates:
-        path = Path(os.path.expanduser(cand)).resolve()
+        candidates.append(Path(os.path.expanduser(env)).resolve())
+    for home in homes:
+        for pattern in DEFAULT_FREENOVE_PATHS:
+            candidates.append((home / pattern).resolve())
+    for path in candidates:
         if all((path / name).is_file() for name in NEEDED):
             return path
-    # Fallback: Downloads (und Home) nach Code/Server durchsuchen
-    for root in (Path.home() / "Downloads", Path.home()):
-        if not root.is_dir():
-            continue
+    # Fallback: Downloads (und Homes) nach Code/Server durchsuchen
+    roots: list[Path] = []
+    for home in homes:
+        for root in (home / "Downloads", home):
+            if root.is_dir() and root not in roots:
+                roots.append(root)
+    for root in roots:
         for control in root.rglob("control.py"):
             path = control.parent
             if all((path / name).is_file() for name in NEEDED):
@@ -59,7 +87,8 @@ def find_freenove_dir(explicit: str | None) -> Path:
     raise SystemExit(
         "Freenove-Ordner (Code/Server) nicht gefunden. Bitte angeben:\n"
         "  sudo python3 robot_daemon.py --freenove /pfad/zu/Code/Server\n"
-        "Gesucht in:\n  " + "\n  ".join(str(Path(os.path.expanduser(c)).resolve()) for c in candidates)
+        "Gesucht von: " + ", ".join(str(h) for h in homes)
+    )
     )
 
 
