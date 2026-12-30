@@ -112,8 +112,10 @@
   }
 
   .send {
-    min-height: 40px;
-    padding: 9px 16px;
+    width: 42px;
+    height: 42px;
+    min-height: 42px;
+    padding: 0;
   }
 
   /* iOS zoom guard: inputs below 16px trigger auto-zoom on focus. */

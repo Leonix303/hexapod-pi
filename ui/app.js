@@ -319,7 +319,8 @@
     busy = next;
     clearTimeout(pendingBusyTimer);
     pendingBusyTimer = null;
-    sendBtn.textContent = busy ? "Stopp" : "Senden";
+    sendBtn.title = busy ? "Stopp" : "Senden";
+    sendBtn.setAttribute("aria-label", busy ? "Stopp" : "Senden");
     sendBtn.classList.toggle("stop", busy);
     sendBtn.type = busy ? "button" : "submit";
     if (busy) {
