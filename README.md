@@ -47,7 +47,7 @@ D:\hexapod-pi\chat.cmd
 
 - Öffnet den Browser auf `http://127.0.0.1:8765/` und zeigt im Konsolenfenster zusätzlich die Netzwerk-Adresse (`http://<PC-IP>:8765/?token=...`) – damit geht der Chat auch vom Handy/Tablet im selben WLAN. Der Token steckt in der Adresse, wird als Cookie gespeichert und schützt die API vor fremden Geräten/Websites.
 - Der Chat startet **ruhig**: Der Agent legt erst los, wenn du die erste Nachricht schickst. Erst dann wird der Hexapod-Skill mitgeladen.
-- **Roboter:** Auf dem Pi muss der Freenove-Server laufen (`sudo python main.py` im Ordner `Code/Server`).
+- **Roboter:** Auf dem Pi muss der Roboter-Server laufen – am besten `robot_daemon.py` (siehe unten, Autostart per `install_pi_service.sh`), alternativ das Original `sudo python main.py`.
 
 Terminal-Variante ohne Oberfläche:
 
@@ -106,7 +106,7 @@ sudo python3 robot_daemon.py --freenove ~/Downloads/Freenove/Freenove_Big_Hexapo
 - gleiches Protokoll: Befehle auf Port **5002**, Video auf Port **8002** (jedes Mal ein frisches JPEG)
 - akzeptiert neue Verbindungen jederzeit → kein Neustart mehr nötig, wenn der Chat schließt
 - **nicht** gleichzeitig `main.py` laufen lassen (gleiche Ports)
-- braucht die Freenove-`Code/Server`-Dateien (wird automatisch gesucht, sonst `--freenove` angeben)
+- braucht die Freenove-`Code/Server`-Dateien (werden automatisch in `~/Downloads/Freenove/...` gesucht, sonst `--freenove <pfad>` angeben). Die Freenove-Dateien sind **nicht** im Repo (eigene Lizenz) – falls nicht vorhanden: https://github.com/Freenove/Freenove_Big_Hexapod_Robot_Kit_for_Raspberry_Pi holen
 
 ### Autostart + wenig Ressourcen
 
