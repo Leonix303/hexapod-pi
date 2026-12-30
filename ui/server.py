@@ -14,6 +14,7 @@ import queue
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -31,12 +32,17 @@ STATIC_FILES = {
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
     "/markdown.js": ("markdown.js", "application/javascript; charset=utf-8"),
 }
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stt  # noqa: E402  (local speech-to-text via whisper.cpp)
+
 SKILL_DIR = PROJECT_DIR / "skill"
 EXTENSION_FILE = PROJECT_DIR / "extension" / "hexapod.ts"
 HEXAPOD_SCRIPT = PROJECT_DIR / "skill" / "scripts" / "hexapod.py"
 
 HOST = "0.0.0.0"
 PORT = 8765
+HTTPS_PORT = int(os.environ.get("HEXAPOD_HTTPS_PORT") or 8443)
+CERT_DIR = PROJECT_DIR / "ui" / "certs"
 PI_FALLBACK = r"D:\pi\agent\bin\pi.cmd"
 AGENT_DIR_FALLBACK = r"D:\pi\agent"
 AGENT_DIR = Path(os.environ.get("PI_CODING_AGENT_DIR") or AGENT_DIR_FALLBACK)
@@ -44,8 +50,26 @@ SESSIONS_DIR = AGENT_DIR / "sessions"
 SYSTEM_PROMPT = "Antworte dem Nutzer immer auf Deutsch."
 BOOTSTRAP_PROMPT = "/skill:hexapod"
 
+# Curated slash commands offered by the chat menu. Builtins are handled in the
+# browser; "rpc" and "skill" commands are executed here via POST /api/command.
+CHAT_COMMANDS = [
+    {"name": "new", "desc": "Neue Session oeffnen", "kind": "builtin", "takesArg": False},
+    {"name": "sessions", "desc": "Sessions anzeigen", "kind": "builtin", "takesArg": False},
+    {"name": "model", "desc": "Modell waehlen", "kind": "builtin", "takesArg": False},
+    {"name": "think", "desc": "Denkstufe waehlen", "kind": "builtin", "takesArg": False},
+    {"name": "stop", "desc": "Antwort stoppen", "kind": "builtin", "takesArg": False},
+    {"name": "help", "desc": "Hilfe anzeigen", "kind": "builtin", "takesArg": False},
+    {"name": "compact", "desc": "Kontext komprimieren", "kind": "rpc", "takesArg": False},
+    {"name": "stats", "desc": "Session-Statistik", "kind": "rpc", "takesArg": False},
+    {"name": "clear", "desc": "Session zuruecksetzen", "kind": "rpc", "takesArg": False},
+    {"name": "export_html", "desc": "Session als HTML exportieren", "kind": "rpc", "takesArg": False},
+    {"name": "bash", "desc": "Shell-Befehl ausfuehren", "kind": "rpc", "takesArg": True},
+    {"name": "skill:hexapod", "desc": "Hexapod-Skill laden", "kind": "skill", "takesArg": True},
+]
+
 PING_INTERVAL = 15.0
 MAX_BODY = 1 << 20
+MAX_AUDIO_BODY = 20 << 20  # 20 MB WAV fuer /api/stt
 MAX_TOOL_RESULT = 8000
 RESTART_ATTEMPTS = 5
 RESTART_DELAY = 2.0
@@ -704,7 +728,7 @@ class PiProcess:
 
     # ------------------------------------------------------------ API operations
     def _mark_skill_sent(self, message: str) -> None:
-        if message.startswith(BOOTSTRAP_PROMPT):
+        if message.startswith("/skill:"):
             self._skill_sent = True
 
     def send_prompt(self, text: str) -> tuple[int, dict]:
@@ -720,7 +744,10 @@ class PiProcess:
         # agent stays idle at server start. "/skill:hexapod <text>" expands to
         # the skill instructions plus <text> as the actual request.
         message = text
-        if not self._skill_sent and not text.startswith("/"):
+        if text.startswith("/skill:"):
+            # pi expands "/skill:<name> <text>" natively; never wrap with the bootstrap.
+            self._skill_sent = True
+        elif not self._skill_sent and not text.startswith("/"):
             message = f"{BOOTSTRAP_PROMPT} {text}"
         cmd: dict = {"type": "prompt", "message": message}
         if self.is_busy():
@@ -977,6 +1004,99 @@ class PiProcess:
                 })
         return out
 
+    @staticmethod
+    def _format_stats(data: dict) -> str:
+        parts: list[str] = []
+        tokens = data.get("tokens")
+        if isinstance(tokens, dict):
+            total = tokens.get("total")
+            if total is None:
+                nums = [v for v in tokens.values() if isinstance(v, (int, float))]
+                total = sum(nums) if nums else None
+            if total is not None:
+                parts.append(f"Tokens: {total}")
+        elif isinstance(tokens, (int, float)):
+            parts.append(f"Tokens: {tokens}")
+        cost = data.get("cost")
+        if isinstance(cost, (int, float)):
+            parts.append(("Kosten: $%.4f" % cost).rstrip("0").rstrip("."))
+        usage = data.get("contextUsage")
+        if isinstance(usage, dict) and usage.get("percent") is not None:
+            parts.append(f"Kontext: {usage['percent']}%")
+        if parts:
+            return " | ".join(parts)
+        return json.dumps(data, ensure_ascii=False)[:300]
+
+    def run_command(self, name: str, arg: str = "") -> tuple[int, dict]:
+        """Execute a chat slash command that cannot go through /api/send."""
+        if not self.is_running():
+            return 503, {"ok": False, "error": "pi laeuft nicht"}
+        name = str(name or "").strip().lstrip("/")
+        arg = str(arg or "").strip()
+        if name.startswith("skill:"):
+            message = ("/" + name + (" " + arg if arg else "")).strip()
+            status, obj = self.send_prompt(message)
+            if status != 200:
+                return status, obj
+            return 200, {"ok": True, "message": "Skill geladen."}
+        if name == "bash" and not arg:
+            return 400, {"ok": False, "error": "Befehl fehlt"}
+        if name == "compact":
+            cmd: dict = {"type": "compact"}
+            if arg:
+                cmd["customInstructions"] = arg
+        elif name == "stats":
+            cmd = {"type": "get_session_stats"}
+        elif name == "clear":
+            cmd = {"type": "new_session"}
+        elif name == "export_html":
+            cmd = {"type": "export_html"}
+            if arg:
+                cmd["outputPath"] = arg
+        elif name == "bash":
+            cmd = {"type": "bash", "command": arg}
+        else:
+            return 400, {"ok": False, "error": "Unbekannter Befehl: /" + name}
+        timeout = 90.0 if name in ("compact", "bash") else 30.0
+        rec = self.request(cmd, timeout=timeout)
+        if rec is None:
+            if not self.is_running():
+                return 503, {"ok": False, "error": "pi laeuft nicht"}
+            return 503, {"ok": False, "error": "keine Antwort von pi"}
+        if not rec.get("success"):
+            return 502, {"ok": False, "error": str(rec.get("error") or "Befehl abgelehnt")}
+        data = rec.get("data")
+        if not isinstance(data, dict):
+            data = {}
+        if name == "compact":
+            self._broadcast_history()
+            self._broadcast_state()
+            return 200, {"ok": True, "message": "Kontext komprimiert."}
+        if name == "stats":
+            return 200, {"ok": True, "message": self._format_stats(data)}
+        if name == "clear":
+            with self._lock:
+                self._skill_sent = False
+            self._broadcast_history()
+            self._broadcast_state()
+            return 200, {"ok": True, "message": "Neue Session gestartet."}
+        if name == "export_html":
+            path = data.get("path") or data.get("outputPath") or arg
+            return 200, {
+                "ok": True,
+                "message": "HTML exportiert: " + str(path) if path else "HTML exportiert.",
+            }
+        output = data.get("output")
+        output = str(output).strip() if output is not None else ""
+        if not output and len(data) > 1:
+            output = json.dumps(data, ensure_ascii=False).strip()
+        exit_code = data.get("exitCode")
+        if exit_code not in (None, 0):
+            output = (f"Exit {exit_code}\n{output}").strip()
+        if len(output) > 1200:
+            output = output[-1200:]
+        return 200, {"ok": True, "message": output or "(keine Ausgabe)"}
+
 
 class ChatHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -1044,6 +1164,9 @@ class ChatHandler(BaseHTTPRequestHandler):
         elif path == "/api/health":
             pi_state = "running" if self.pi.is_running() else "stopped"
             self._send_json(200, {"ok": True, "pi": pi_state})
+        elif path == "/api/stt/status":
+            ok, info = stt.ready()
+            self._send_json(200, {"ok": True, "ready": ok, "info": info})
         elif path == "/api/events":
             self._serve_events()
         elif path in STATIC_FILES:
@@ -1063,9 +1186,53 @@ class ChatHandler(BaseHTTPRequestHandler):
                 "thinkingLevels": self.pi.thinking_levels(),
             })
         elif path == "/api/commands":
-            self._send_json(200, {"ok": True, "commands": self.pi.commands()})
+            self._send_json(200, {
+                "ok": True,
+                "commands": self.pi.commands(),
+                "chatCommands": CHAT_COMMANDS,
+            })
         else:
             self._send_json(404, {"ok": False, "error": "not found"})
+
+    def _handle_stt(self) -> None:
+        """Roh-WAV (16 kHz mono PCM) entgegennehmen und lokal mit whisper.cpp transkribieren."""
+        ok, info = stt.ready()
+        if not ok:
+            self._drain_body()
+            self._send_json(503, {"ok": False, "error": "STT nicht bereit: " + info})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self._send_json(400, {"ok": False, "error": "Audio fehlt"})
+            return
+        if length > MAX_AUDIO_BODY:
+            self._drain_body()
+            self._send_json(413, {"ok": False, "error": "Audio zu gross (max 20 MB)"})
+            return
+        try:
+            data = self.rfile.read(length)
+        except OSError:
+            return
+        if not data:
+            self._send_json(400, {"ok": False, "error": "Audio fehlt"})
+            return
+        fd, tmp_path = tempfile.mkstemp(prefix="hexapod_stt_", suffix=".wav")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+            text = stt.transcribe(tmp_path)
+        except Exception as exc:  # noqa: BLE001 - Fehler als JSON zurueckgeben
+            self._send_json(500, {"ok": False, "error": str(exc)[:400]})
+            return
+        finally:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        self._send_json(200, {"ok": True, "text": text})
 
     def _serve_index(self) -> None:
         try:
@@ -1136,6 +1303,22 @@ class ChatHandler(BaseHTTPRequestHandler):
                 return
             status, obj = self.pi.send_prompt(text.strip())
             self._send_json(status, obj)
+        elif path == "/api/command":
+            payload = self._read_json()
+            if payload is None:
+                return
+            name = payload.get("name") if isinstance(payload, dict) else None
+            arg = payload.get("arg", "") if isinstance(payload, dict) else ""
+            if not isinstance(name, str) or not name.strip():
+                self._send_json(400, {"ok": False, "error": "name fehlt"})
+                return
+            if not isinstance(arg, str):
+                self._send_json(400, {"ok": False, "error": "arg muss Text sein"})
+                return
+            status, obj = self.pi.run_command(name.strip(), arg.strip())
+            self._send_json(status, obj)
+        elif path == "/api/stt":
+            self._handle_stt()
         elif path == "/api/abort":
             self._drain_body()
             status, obj = self.pi.abort()
@@ -1184,6 +1367,64 @@ class ChatServer(ThreadingHTTPServer):
     # On Windows SO_REUSEADDR would allow a second server to bind the same port.
     allow_reuse_address = os.name != "nt"
 
+    def handle_error(self, request, client_address) -> None:
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionError, ssl.SSLError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
+def ensure_cert(lan: str) -> tuple[Path, Path] | None:
+    """Erzeugt (einmalig) ein selbstsigniertes Zertifikat fuer HTTPS im LAN.
+
+    Mikrofon-Aufnahmen im Browser brauchen HTTPS (oder localhost); deshalb
+    laeuft zusaetzlich ein HTTPS-Listener. Ohne openssl -> None.
+    """
+    cert = CERT_DIR / "cert.pem"
+    key = CERT_DIR / "key.pem"
+    if cert.is_file() and key.is_file():
+        return cert, key
+    openssl = shutil.which("openssl")
+    if not openssl:
+        return None
+    CERT_DIR.mkdir(parents=True, exist_ok=True)
+    san = "DNS:localhost,IP:127.0.0.1"
+    if lan:
+        san += ",IP:" + lan
+    cmd = [
+        openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+        "-keyout", str(key), "-out", str(cert),
+        "-days", "825", "-subj", "/CN=hexapod-pi",
+        "-addext", "subjectAltName=" + san,
+    ]
+    try:
+        subprocess.run(cmd, capture_output=True, timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log(f"Zertifikat konnte nicht erstellt werden: {exc}")
+        return None
+    return cert, key
+
+
+def start_https(handler) -> tuple[ChatServer, threading.Thread] | None:
+    lan = lan_ip()
+    pair = ensure_cert(lan)
+    if pair is None:
+        log("HTTPS nicht verfuegbar (openssl fehlt) - Mikrofon im LAN braucht HTTPS")
+        return None
+    cert, key = pair
+    try:
+        server = ChatServer((HOST, HTTPS_PORT), handler)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(certfile=str(cert), keyfile=str(key))
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    except (OSError, ssl.SSLError) as exc:
+        log(f"HTTPS-Listener auf {HTTPS_PORT} nicht moeglich: {exc}")
+        return None
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.25}, daemon=True, name="https")
+    thread.start()
+    log(f"im Netz (HTTPS, Mikro): https://{lan or 'localhost'}:{HTTPS_PORT}/")
+    return server, thread
+
 
 def main() -> int:
     try:
@@ -1224,6 +1465,8 @@ def main() -> int:
     lan = lan_ip()
     if lan:
         log(f"im Netz: http://{lan}:{PORT}/")
+    https_pair = None if os.environ.get("HEXAPOD_NO_HTTPS") == "1" else start_https(ChatHandler)
+    stt.warmup()
     pi.start()
     try:
         server.serve_forever(poll_interval=0.25)
@@ -1232,7 +1475,14 @@ def main() -> int:
     finally:
         log("shutting down")
         server.server_close()
+        if https_pair is not None:
+            try:
+                https_pair[0].shutdown()
+                https_pair[0].server_close()
+            except OSError:
+                pass
         pi.stop()
+        stt.stop()
     return 0
 
 

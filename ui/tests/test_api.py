@@ -167,11 +167,91 @@ def main() -> int:
                 check(f"restore previous thinkingLevel '{previous}'", status == 200,
                       f"status={status}")
 
+            status, body = request("/api/commands")
+            chat_commands = None
+            if status == 200:
+                try:
+                    chat_commands = json.loads(body).get("chatCommands")
+                except ValueError:
+                    pass
+            check("GET /api/commands has chatCommands (12 entries)",
+                  isinstance(chat_commands, list) and len(chat_commands) == 12,
+                  f"count={len(chat_commands) if isinstance(chat_commands, list) else chat_commands!r}")
+
+            status, body = request("/api/command", "POST", {"name": "stats"}, timeout=30.0)
+            message = None
+            if status == 200:
+                try:
+                    message = json.loads(body).get("message")
+                except ValueError:
+                    pass
+            check("POST /api/command {\"name\":\"stats\"} -> 200 + message",
+                  status == 200 and isinstance(message, str) and bool(message.strip()),
+                  f"status={status}, message={message!r}")
+
+            status, body = request("/api/command", "POST", {"name": "compact"}, timeout=95.0)
+            # Pi lehnt /compact auf einer frischen, leeren Session korrekt ab.
+            body_text = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+            ok_compact = status == 200 or (status == 502 and "Nothing to compact" in body_text)
+            check("POST /api/command {\"name\":\"compact\"} -> 200 oder 'Nothing to compact'",
+                  ok_compact, f"status={status}, body={body[:200]!r}")
+
+            status, _ = request("/api/command", "POST", {"name": "unknown"})
+            check("POST /api/command {\"name\":\"unknown\"} -> 400", status == 400, f"status={status}")
+
+            status, _ = request("/api/command", "POST", {"name": "bash", "arg": ""})
+            check("POST /api/command {\"name\":\"bash\",\"arg\":\"\"} -> 400",
+                  status == 400, f"status={status}")
+
             status, _ = request("/api/send", "POST", {"text": ""})
             check("POST /api/send {\"text\":\"\"} -> 400", status == 400, f"status={status}")
 
+            status, body = request("/api/stt/status")
+            stt_ready = False
+            if status == 200:
+                try:
+                    stt_ready = bool(json.loads(body.decode("utf-8", "replace")).get("ready"))
+                except Exception:
+                    stt_ready = False
+            check("GET /api/stt/status -> 200", status == 200, f"status={status}")
+
+            try:
+                req = urllib.request.Request(BASE + "/api/stt", data=b"", method="POST",
+                                             headers={"Content-Type": "audio/wav"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    empty_status = resp.status
+            except urllib.error.HTTPError as exc:
+                empty_status = exc.code
+            check("POST /api/stt empty -> 400", empty_status == 400, f"status={empty_status}")
+
+            if stt_ready:
+                import io, wave
+                buf = io.BytesIO()
+                wav = wave.open(buf, "wb")
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(16000)
+                wav.writeframes(b"\x00\x00" * 16000)
+                wav.close()
+                req = urllib.request.Request(BASE + "/api/stt", data=buf.getvalue(), method="POST",
+                                             headers={"Content-Type": "audio/wav"})
+                try:
+                    with urllib.request.urlopen(req, timeout=90) as resp:
+                        out = json.loads(resp.read().decode("utf-8", "replace"))
+                    check("POST /api/stt silent wav -> 200 ok", resp.status == 200 and out.get("ok") is True,
+                          f"body={out}")
+                except Exception as exc:
+                    check("POST /api/stt silent wav -> 200 ok", False, repr(exc))
+            else:
+                check("STT ready (Cohere Modell + audio.cpp)", False, f"status_body={body[:120]!r}")
+
             status, _ = request("/api/nope")
             check("GET /api/nope -> 404", status == 404, f"status={status}")
+
+            # Last: loads the skill via a prompt, making pi busy until cleanup.
+            status, body = request("/api/command", "POST", {"name": "skill:hexapod"}, timeout=30.0)
+            check("POST /api/command {\"name\":\"skill:hexapod\"} -> 200",
+                  status == 200, f"status={status}, body={body[:200]!r}")
 
     finally:
         cleanup(proc)

@@ -1,237 +1,286 @@
 /* ==========================================================================
-   pi chat UI — responsive styles (phone / tablet)
-   Loads AFTER style.css: equal-specificity rules here win over desktop rules.
-   Breakpoint contract with app.js:
-     - max-width: 860px  -> drawer / mobile mode
-       sidebar is an overlay drawer: hidden when #app has .collapsed,
-       visible when #app does NOT have .collapsed.
-     - min-width: 861px  -> desktop, untouched (style.css only).
-   Palette/classes come from style.css; flat solid colors, no external assets.
+   pi chat UI — responsive styles (tablet / phone)
+   Loaded after style.css; breakpoint contract with app.js:
+     - max-width: 860px -> overlay drawer (.app.collapsed = closed)
+     - min-width: 861px -> desktop from style.css alone
    ========================================================================== */
 
-/* 0. Base (all viewport sizes)
+/* 1. Base (all viewports)
    ========================================================================== */
-
-/* Backdrop element exists in the DOM at all times, but is only ever shown
-   in drawer mode while the sidebar is open (see section 1). */
 .sidebar-backdrop {
   display: none;
 }
 
-/* 1. Drawer / mobile mode — phone + tablet portrait (<= 860px)
+/* 2. Drawer mode (<= 860px)
    ========================================================================== */
 @media (max-width: 860px) {
-
-  /* Sidebar becomes a fixed overlay panel, parked off-screen to the left.
-     Padding-bottom leaves room for the iOS home indicator. */
   .sidebar {
     position: fixed;
     top: 0;
     left: 0;
     bottom: 0;
     z-index: 40;
-    width: min(300px, 84vw);
+    width: min(288px, 84vw);
     max-width: 84vw;
     flex-basis: auto;
-    padding: 14px 10px calc(14px + env(safe-area-inset-bottom));
+    padding: calc(14px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
     transform: translateX(-105%);
-    transition: transform 220ms ease;
-    border-right: 1px solid var(--border);
+    transition: transform 220ms var(--ease);
+    border-right: 1px solid #221f1c;
   }
 
-  /* Drawer open: #app has no .collapsed class -> slide the sidebar in. */
   .app:not(.collapsed) .sidebar {
     transform: translateX(0);
   }
 
-  /* Override the desktop collapse rule (.app.collapsed .sidebar in style.css,
-     same specificity, loaded earlier): in drawer mode the closed state is
-     purely translateX(-105%) above — never width:0 / zero padding. */
+  /* Closed drawer keeps its width and parks off-screen (never width: 0). */
   .app.collapsed .sidebar {
-    width: min(300px, 84vw);
+    width: min(288px, 84vw);
+    max-width: 84vw;
     flex-basis: auto;
-    padding: 14px 10px calc(14px + env(safe-area-inset-bottom));
+    padding: calc(14px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
     border-right-width: 1px;
   }
 
-  /* Dimmed backdrop behind the open drawer; app.js closes on click.
-     When #app has .collapsed the rule does not match -> base display:none. */
   .app:not(.collapsed) .sidebar-backdrop {
     display: block;
     position: fixed;
     inset: 0;
     z-index: 35;
-    background: rgba(0, 0, 0, 0.55);
+    background: rgba(0, 0, 0, 0.6);
   }
 
-  /* Sidebar width is no longer drag-resizable on touch. */
   .resizer {
     display: none;
   }
 
-  /* Main column takes the full width behind the drawer. */
   .main {
     width: 100%;
   }
 
-  /* Top padding clears the sidebar-open button (top-left, absolute). */
-  .scroll {
-    padding: 56px 12px 8px;
-  }
-
+  .scroll,
   .app.collapsed .scroll {
-    padding-top: 56px;
+    padding: calc(58px + env(safe-area-inset-top)) 16px 12px;
   }
 
   .column {
     max-width: 100%;
   }
 
-  /* Composer dock: tighter sides + safe-area bottom inset. */
   .dock {
-    padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+    padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .jump-bottom {
+    top: -44px;
+    right: 0;
+    width: 36px;
+    height: 36px;
   }
 
   .composer {
-    padding: 10px 8px 8px 14px;
+    padding: 12px 10px 9px 16px;
   }
 
-  .bubble {
-    max-width: 88%;
+  .row.user .turn-body {
+    max-width: 86%;
   }
 
+  .bubble,
+  .bubble.user,
   .bubble.bot {
     max-width: 100%;
   }
 
-  /* Touch targets: >= 40px tall (icon buttons also >= 40px wide). */
+  /* Touch targets: >= 44px */
   .side-btn,
   .session,
   .chip,
   .slash-item,
   .icon-btn,
   .sidebar-open,
-  .composer-slash {
-    min-height: 40px;
+  .composer-slash,
+  #modelBtn,
+  #effortBtn,
+  #micBtn {
+    min-height: 44px;
   }
 
   .icon-btn,
   .sidebar-open,
-  .composer-slash {
-    min-width: 40px;
+  .composer-slash,
+  #micBtn {
+    min-width: 44px;
+  }
+
+  .model-item {
+    min-height: 48px;
+  }
+
+  .code-copy {
+    min-height: 34px;
+    padding: 5px 10px;
+  }
+
+  #modelMenu,
+  #effortPanel {
+    right: 0;
+    max-width: calc(100vw - 24px);
   }
 
   .send {
-    width: 42px;
-    height: 42px;
-    min-height: 42px;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
     padding: 0;
   }
 
-  /* iOS zoom guard: inputs below 16px trigger auto-zoom on focus. */
+  /* iOS zoom guard: text inputs below 16px trigger auto-zoom. */
   .composer textarea {
     font-size: 16px;
   }
 
-  /* Sidebar-open button respects the notch / status bar. */
   .sidebar-open {
     top: calc(10px + env(safe-area-inset-top));
     left: 10px;
   }
 
-  /* Floating menus/results never eat more than 40% of the viewport height. */
-  .slash {
+  .top-stats {
+    top: calc(14px + env(safe-area-inset-top));
+    right: 12px;
+    max-width: 58%;
+  }
+
+  .slash,
+  .tool-result,
+  .tool-output {
     max-height: 40vh;
   }
 
-  .tool-result {
-    max-height: 40vh;
+  .empty {
+    padding-top: 52px;
+  }
+
+  .empty-title {
+    font-size: 27px;
   }
 }
 
-/* 2. Small phones (<= 520px)
+/* 3. Small phones (<= 520px)
    ========================================================================== */
 @media (max-width: 520px) {
-
-  .scroll {
-    padding-left: 10px;
-    padding-right: 10px;
+  .scroll,
+  .app.collapsed .scroll {
+    padding-left: 12px;
+    padding-right: 12px;
   }
 
-  .bubble {
-    max-width: 92%;
-  }
-
-  .bubble.bot {
-    max-width: 100%;
+  .row.user .turn-body {
+    max-width: 90%;
   }
 
   .md pre.md-pre {
-    padding: 10px;
+    padding: 12px;
     font-size: 12px;
   }
 
-  /* Keep model/status visible: sessions list takes less vertical room. */
+  .code-wrap .md-pre {
+    padding-right: 92px;
+  }
+
   .sessions {
     max-height: 42vh;
   }
 
   .chip {
     font-size: 12.5px;
-    padding: 7px 11px;
+    padding: 9px 12px;
+  }
+
+  .empty-title {
+    font-size: 26px;
+  }
+
+  .empty-sub {
+    font-size: 13px;
   }
 
   .activity-text {
-    font-size: 12.5px;
+    font-size: 12px;
   }
 
   .dock {
-    padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+    padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  #modelBtn,
+  #effortBtn {
+    max-width: 108px;
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+
+  .effort-panel {
+    width: 296px;
+    padding: 14px;
+  }
+
+  .effort-title {
+    font-size: 20px;
+  }
+
+  .effort-labels span {
+    font-size: 10px;
+  }
+
+  .tool-line {
+    gap: 7px;
+  }
+
+  .tool-state {
+    display: none;
   }
 
   .empty {
-    padding-top: 44px;
+    padding-top: 40px;
   }
 
-  .empty p {
-    font-size: 19px;
+  .empty-mark {
+    width: 38px;
+    height: 38px;
+    margin-bottom: 18px;
   }
 
-  .empty-mark,
   .empty-mark .pi-logo {
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
   }
 }
 
-/* 3. Phones in landscape (<= 860px wide and landscape)
+/* 4. Landscape phones (<= 860px wide and landscape)
    ========================================================================== */
 @media (max-width: 860px) and (orientation: landscape) {
-
-  /* Very little vertical space: shrink scrollable panels further. */
   .sessions {
     max-height: 30vh;
   }
 
-  .scroll {
-    padding-top: 52px;
+  .scroll,
+  .app.collapsed .scroll {
+    padding-top: calc(54px + env(safe-area-inset-top));
   }
 
-  .app.collapsed .scroll {
-    padding-top: 52px;
+  .tool-output {
+    max-height: 50vh;
+  }
+
+  .empty {
+    padding-top: 28px;
   }
 }
-
-/* 4. Desktop (> 860px)
-   ========================================================================== */
-/* Intentionally empty: style.css alone defines the desktop layout.
-   .sidebar stays a flex column of width var(--sidebar-width), .resizer works,
-   .sidebar-backdrop stays display:none from the base rule. */
 
 /* 5. Reduced motion
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
-  /* Drawer snaps open/closed instead of sliding. */
   .sidebar {
     transition: none;
   }
