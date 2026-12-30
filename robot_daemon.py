@@ -14,6 +14,7 @@ Auf dem Pi starten (statt `sudo python main.py`):
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import socket
 import struct
@@ -132,6 +133,17 @@ class RobotDaemon:
         parts = line.split("#")
         if not parts or parts[0] == "":
             return
+        if parts[0] == "CMD_DIAG":
+            diag = {
+                "condition_thread": self.control.condition_thread.is_alive(),
+                "status_flag": hex(self.control.status_flag),
+                "servo_power_state": getattr(self.control.servo_power_disable, "state", None),
+                "command_queue": self.control.command_queue,
+                "timeout": self.control.timeout,
+                "battery": self.srv.adc_sensor.read_battery_voltage(),
+            }
+            self.send_line(conn, "CMD_DIAG#" + json.dumps(diag))
+            return
         cmd = self.cmd
         try:
             if cmd.CMD_BUZZER in parts:
@@ -202,6 +214,18 @@ class RobotDaemon:
                 pass
             log("Client getrennt (Server laeuft weiter)")
 
+    def watchdog(self) -> None:
+        """Startet den Control-Thread neu, falls er durch eine Exception gestorben ist."""
+        while True:
+            time.sleep(2.0)
+            thread = self.control.condition_thread
+            if not thread.is_alive():
+                log("Control-Thread war tot -> neu gestartet")
+                self.control.condition_thread = threading.Thread(
+                    target=self.control.condition_monitor, daemon=True, name="control-monitor"
+                )
+                self.control.condition_thread.start()
+
     def serve_commands(self) -> None:
         srv = socket.socket()
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -267,6 +291,7 @@ def main() -> int:
 
     if not args.no_video:
         threading.Thread(target=daemon.serve_video, daemon=True).start()
+    threading.Thread(target=daemon.watchdog, daemon=True).start()
     try:
         daemon.serve_commands()
     except KeyboardInterrupt:
