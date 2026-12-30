@@ -240,7 +240,7 @@ def cmd_speed(robot, args):
         current = clamp(current - 1, SPEED_MIN, SPEED_MAX)
     elif args.change == "set":
         if args.value is None:
-            return "FEHLER: speed set braucht einen Wert (2..10)."
+            raise HexapodError("speed set braucht einen Wert (2..10).")
         current = clamp(int(round(args.value)), SPEED_MIN, SPEED_MAX)
     save_speed(current)
     return "OK: Tempo %d (2=langsam, 10=schnell)." % current
@@ -317,6 +317,9 @@ def cmd_power(robot, args):
 def video_host(robot):
     """IP fuer den Video-Stream (Port 8002): im Chat zeigt robot.host auf die
     lokale Bridge (127.0.0.1), der Video-Stream laeuft aber auf dem Roboter-Pi."""
+    override = os.environ.get("HEXAPOD_VIDEO_HOST")
+    if override:
+        return override
     if os.environ.get("HEXAPOD_BRIDGE") == "1":
         real = read_host_file()
         if real:
@@ -327,7 +330,8 @@ def video_host(robot):
 def cmd_photo(robot, args):
     """Holt einen Frame vom Video-Stream (Port 8002) und speichert ihn als JPG."""
     os.makedirs(PHOTO_DIR, exist_ok=True)
-    path = os.path.join(PHOTO_DIR, "hexapod_%s.jpg" % time.strftime("%Y%m%d_%H%M%S"))
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    path = os.path.join(PHOTO_DIR, "hexapod_%s_%03d.jpg" % (stamp, int(time.time() * 1000) % 1000))
     host = video_host(robot)
     try:
         sock = socket.create_connection((host, VIDEO_PORT), timeout=5)
@@ -351,6 +355,8 @@ def cmd_photo(robot, args):
             if not chunk:
                 raise HexapodError("Video-Stream bricht ab.")
             data += chunk
+    except OSError as exc:
+        raise HexapodError("Video-Stream-Fehler: %s" % exc)
     finally:
         sock.close()
     if not data.startswith(b"\xff\xd8"):
@@ -368,6 +374,22 @@ def cmd_sequence(robot, args):
         raise HexapodError("steps ist kein gueltiges JSON: %s" % exc)
     if not isinstance(steps, list) or not steps:
         raise HexapodError("steps muss eine nicht-leere Liste sein.")
+
+    # Gesamtdauer abschaetzen: nicht laenger als das CLI-Limit (150 s)
+    total = 0.0
+    for step in steps:
+        if isinstance(step, dict):
+            action = str(step.get("action") or "").strip().lower()
+            try:
+                secs = float(step.get("seconds", 2.0 if action not in ("wait", "balance") else (1.0 if action == "wait" else 5.0)))
+            except (TypeError, ValueError):
+                secs = 2.0
+            if action == "balance":
+                total += secs + 3.3
+            elif action in ("forward", "backward", "left", "right", "turn_left", "turn_right", "move", "wait"):
+                total += secs
+    if total > 150.0:
+        raise HexapodError("Sequenz zu lang (%.0f s, max 150 s) - bitte aufteilen." % total)
 
     lines = []
     for index, step in enumerate(steps, 1):
@@ -442,6 +464,8 @@ def cmd_sequence(robot, args):
                 raise HexapodError("unbekannte Aktion '%s'" % action)
         except HexapodError as exc:
             raise HexapodError("Schritt %d (%s): %s" % (index, action, exc))
+        except (TypeError, ValueError, KeyError, AttributeError) as exc:
+            raise HexapodError("Schritt %d (%s): ungueltige Werte (%s)" % (index, action, exc))
         lines.append("%d. %s: %s" % (index, action, text))
     return "OK: %d Schritte ausgefuehrt:\n%s" % (len(steps), "\n".join(lines))
 
@@ -449,7 +473,7 @@ def cmd_sequence(robot, args):
 def _single_reply(robot, line, prefix, label, unit):
     reply = robot.request(line, prefix)
     if not reply:
-        return "WARNUNG: keine Antwort auf %s." % line
+        raise HexapodError("keine Antwort auf %s" % line)
     return "OK: %s %s %s" % (label, " / ".join(reply.split("#")[1:]), unit)
 
 

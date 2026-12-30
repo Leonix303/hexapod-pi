@@ -45,7 +45,7 @@ Browser (Chat)  ──HTTP/SSE──▶  ui/server.py (Port 8765)
 D:\hexapod-pi\chat.cmd
 ```
 
-- Öffnet den Browser auf `http://127.0.0.1:8765/` und zeigt im Konsolenfenster zusätzlich die Netzwerk-Adresse (`http://<PC-IP>:8765/`) – damit geht der Chat auch vom Handy/Tablet im selben WLAN.
+- Öffnet den Browser auf `http://127.0.0.1:8765/` und zeigt im Konsolenfenster zusätzlich die Netzwerk-Adresse (`http://<PC-IP>:8765/?token=...`) – damit geht der Chat auch vom Handy/Tablet im selben WLAN. Der Token steckt in der Adresse, wird als Cookie gespeichert und schützt die API vor fremden Geräten/Websites.
 - Der Chat startet **ruhig**: Der Agent legt erst los, wenn du die erste Nachricht schickst. Erst dann wird der Hexapod-Skill mitgeladen.
 - **Roboter:** Auf dem Pi muss der Freenove-Server laufen (`sudo python main.py` im Ordner `Code/Server`).
 
@@ -69,7 +69,7 @@ hexapod.cmd "geh eine Sekunde vorwärts"
 
 ## Roboter-Tools
 
-Alle Tools rufen `skill/scripts/hexapod.py` auf. `seconds` ist optional (Standard 2 s, max 10 s), das Tempo merkt sich `hexapod_faster` / `hexapod_slower` in `skill/state.json` (2–10, Standard 5).
+Alle Tools rufen `skill/scripts/hexapod.py` auf. `seconds` ist optional (Standard 2 s, max 10 s; `balance` 5 s, `wait` 1 s), das Tempo merkt sich `hexapod_faster` / `hexapod_slower` in `skill/state.json` (2–10, Standard 5).
 
 | Tool | Wirkung |
 |---|---|
@@ -127,7 +127,7 @@ Im Daemon eingebaut, damit er dauerhaft leicht läuft:
 - Deshalb hält der Chat eine **dauerhafte Verbindung** (Bridge `RobotLink` auf `127.0.0.1:5052`) und `hexapod.py` redet mit der Bridge. Deshalb meldet `hexapod_status` im Chat `verbunden mit 127.0.0.1:5052` – das ist richtig so.
 - Fehler wie `Keine Verbindung zu 172.20.22.100:5002 (connection refused)` heißen: **Freenove-Server auf dem Pi läuft nicht** → auf dem Pi `sudo python main.py` neu starten.
 - Der Roboter entspannt die Servos nach 10 s ohne Befehl.
-- `hexapod_photo` nutzt den Video-Stream auf Port **8002** (IP aus `host.txt`). Der Freenove-Server liefert nur **ein** Foto pro Server-Start; danach `main.py` neu starten.
+- `hexapod_photo` nutzt den Video-Stream auf Port **8002** (IP aus `host.txt`). Mit `robot_daemon.py` gibt es beliebig viele Fotos; nur beim alten `main.py` gilt: ein Foto pro Server-Start.
 - Fährt der Roboter in die falsche Richtung: Vorwärts = +y, rechts = +x (wie im offiziellen Freenove-Client) – notfalls in `hexapod.py` bei `WALK_VECTORS` / `TURN_ANGLE` anpassen.
 
 ## Konfiguration
@@ -154,7 +154,7 @@ python skill\scripts\hexapod.py speed up
 | Problem | Ursache / Lösung |
 |---|---|
 | `connection refused` auf `172.20.22.100:5002` | Freenove-Server auf dem Pi läuft nicht → `sudo python main.py` neu starten |
-| `connection refused` auf `172.20.22.100:8002` | Video-Stream schon verbraucht (1 Foto pro Server-Start) oder Kamera-Thread abgestürzt → `main.py` neu starten |
+| `connection refused` auf `172.20.22.100:8002` | Video-Stream schon verbraucht (nur beim alten `main.py`: 1 Foto pro Start) oder Kamera-Thread abgestürzt → `robot_daemon.py` nutzen bzw. neu starten |
 | „pi beendet" im Chat | pi-Prozess neu gestartet; wenn es bleibt: `chat.cmd` neu starten |
 | Chat vom Handy nicht erreichbar | Windows-Firewall für Python erlauben; im selben WLAN sein |
 | Port 8765 belegt | läuft schon ein Chat? Fenster schließen oder anderen Port nehmen |

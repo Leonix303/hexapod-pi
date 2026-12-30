@@ -128,7 +128,8 @@ def install_patched_monitor(fv_control, cmd) -> None:
                     self.status_flag = 0x02
                     self.command_queue = ["", "", "", "", "", ""]
                 elif cmd.CMD_MOVE in self.command_queue and len(self.command_queue) == 6:
-                    if self.command_queue[2] == "0" and self.command_queue[3] == "0":
+                    if (self.command_queue[2] == "0" and self.command_queue[3] == "0"
+                            and self.command_queue[5] == "0"):
                         self.run_gait(self.command_queue)
                         self.command_queue = ["", "", "", "", "", ""]
                     else:
@@ -163,6 +164,7 @@ def install_patched_monitor(fv_control, cmd) -> None:
                     time.sleep(0.004)
             except Exception:
                 log("Control-Fehler:\n" + traceback.format_exc())
+                self.command_queue = ["", "", "", "", "", ""]
                 time.sleep(0.2)
 
     fv_control.Control.condition_monitor = condition_monitor
@@ -311,8 +313,14 @@ class RobotDaemon:
     def serve_commands(self) -> None:
         srv = socket.socket()
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        srv.bind((self.host, self.cmd_port))
-        srv.listen(8)
+        while True:
+            try:
+                srv.bind((self.host, self.cmd_port))
+                srv.listen(8)
+                break
+            except OSError as exc:
+                log("Port %d belegt (%r) - neuer Versuch in 2 s" % (self.cmd_port, exc))
+                time.sleep(2.0)
         log("Befehle: Port %d" % self.cmd_port)
         while True:
             conn, _ = srv.accept()
@@ -322,11 +330,17 @@ class RobotDaemon:
     def grab_frame(self):
         cam = self.srv.camera_device
         with self._cam_lock:
+            frame = None
             try:
+                out = cam.streaming_output
+                old = out.frame
                 if not getattr(cam, "streaming", False):
                     cam.start_stream()
-                    time.sleep(0.3)
-                frame = cam.get_frame()
+                deadline = time.time() + 5.0
+                with out.condition:
+                    while out.frame is old and time.time() < deadline:
+                        out.condition.wait(timeout=max(0.05, deadline - time.time()))
+                    frame = out.frame if out.frame is not old else None
             except Exception as exc:
                 log("Kamera-Fehler: %r" % (exc,))
                 frame = None
@@ -335,6 +349,11 @@ class RobotDaemon:
                     cam.stop_stream()
                 except Exception:
                     pass
+                if getattr(cam, "streaming", False):
+                    try:
+                        cam.streaming = False
+                    except Exception:
+                        pass
             return frame
 
     def _serve_video_client(self, conn: socket.socket) -> None:
@@ -353,12 +372,14 @@ class RobotDaemon:
     def serve_video(self) -> None:
         srv = socket.socket()
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            srv.bind((self.host, self.video_port))
-            srv.listen(8)
-        except OSError as exc:
-            log("Video-Port %d nicht verfuegbar: %r" % (self.video_port, exc))
-            return
+        while True:
+            try:
+                srv.bind((self.host, self.video_port))
+                srv.listen(8)
+                break
+            except OSError as exc:
+                log("Video-Port %d belegt (%r) - neuer Versuch in 2 s" % (self.video_port, exc))
+                time.sleep(2.0)
         log("Video:   Port %d" % self.video_port)
         while True:
             conn, _ = srv.accept()

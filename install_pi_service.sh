@@ -4,7 +4,15 @@
 set -e
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
-PY="$(command -v python3)"
+if [ -x /usr/bin/python3 ]; then
+  PY=/usr/bin/python3
+else
+  PY="$(command -v python3 || true)"
+fi
+if [ -z "$PY" ]; then
+  echo "python3 nicht gefunden" >&2
+  exit 1
+fi
 SERVICE="/etc/systemd/system/hexapod-daemon.service"
 
 if [ ! -f "$DIR/robot_daemon.py" ]; then
@@ -18,11 +26,12 @@ sudo tee "$SERVICE" >/dev/null <<EOF
 Description=Hexapod robot daemon (Freenove server replacement)
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 WorkingDirectory=$DIR
-ExecStart=$PY $DIR/robot_daemon.py
+ExecStart="$PY" "$DIR/robot_daemon.py"
 Restart=always
 RestartSec=2
 Nice=-5

@@ -183,7 +183,7 @@ const TOOLS: ToolSpec[] = [
     name: "hexapod_led_mode",
     description: "Set the LED effect: 0 off, 1 solid color, 2 color wipe, 3 theater chase, 4 rainbow, 5 rainbow cycle.",
     parameters: Type.Object({
-      mode: Type.Number({ description: "0..5" }),
+      mode: Type.Integer({ description: "0..5" }),
     }),
     args: (p) => ["led-mode", String(p.mode)],
   },
@@ -242,7 +242,7 @@ const TOOLS: ToolSpec[] = [
     name: "hexapod_servo",
     description: "Set a single servo directly: id 0..31, angle 0..180.",
     parameters: Type.Object({
-      id: Type.Number({ description: "Servo ID 0..31" }),
+      id: Type.Integer({ description: "Servo ID 0..31" }),
       angle: Type.Number({ description: "Angle 0..180" }),
     }),
     args: (p) => ["servo", String(p.id), String(p.angle)],

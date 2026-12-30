@@ -45,5 +45,5 @@ Connection note: the Freenove server accepts only one client per run, so the cha
 - Only one client at a time: the Freenove app or another terminal must not be connected.
 - The robot relaxes its servos after 10 s without a command.
 - Forward = +y, right = +x (same as the official Freenove client). If it moves the other way, tell the user instead of fighting it.
-- `hexapod_photo` needs the camera stream; the stream may only serve one photo per Freenove server start.
+- `hexapod_photo` needs the camera stream (port 8002); with robot_daemon.py photos work any number of times (the old main.py only allowed one per start).
 - CLI fallback (same commands): `python <skill-dir>/scripts/hexapod.py <command> --help`.

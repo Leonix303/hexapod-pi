@@ -11,6 +11,7 @@ import collections
 import json
 import os
 import queue
+import secrets
 import shutil
 import signal
 import socket
@@ -21,7 +22,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 INDEX_HTML = PROJECT_DIR / "ui" / "index.html"
@@ -37,6 +38,7 @@ HEXAPOD_SCRIPT = PROJECT_DIR / "skill" / "scripts" / "hexapod.py"
 
 HOST = "0.0.0.0"
 PORT = 8765
+AUTH_TOKEN = os.environ.get("HEXAPOD_TOKEN") or secrets.token_urlsafe(12)
 PI_FALLBACK = r"D:\pi\agent\bin\pi.cmd"
 AGENT_DIR_FALLBACK = r"D:\pi\agent"
 AGENT_DIR = Path(os.environ.get("PI_CODING_AGENT_DIR") or AGENT_DIR_FALLBACK)
@@ -63,7 +65,10 @@ ROBOT_HOST_FILE = SKILL_DIR / "host.txt"
 def robot_target() -> tuple[str, int]:
     """Robot IP/port: env vars, else skill/host.txt, else 127.0.0.1:5002."""
     host = os.environ.get("HEXAPOD_HOST") or ""
-    port = int(os.environ.get("HEXAPOD_PORT") or 5002)
+    try:
+        port = int(os.environ.get("HEXAPOD_PORT") or 5002)
+    except ValueError:
+        port = 5002
     if not host:
         try:
             for line in ROBOT_HOST_FILE.read_text(encoding="utf-8").splitlines():
@@ -90,6 +95,7 @@ class RobotLink(threading.Thread):
         self._robot_lock = threading.Lock()
         self._client: socket.socket | None = None
         self._client_lock = threading.Lock()
+        self._client_gate = threading.Lock()
         self._server: socket.socket | None = None
 
     def _ensure_robot(self) -> socket.socket:
@@ -151,6 +157,10 @@ class RobotLink(threading.Thread):
             threading.Thread(target=self._serve_client, args=(client,), daemon=True).start()
 
     def _serve_client(self, client: socket.socket) -> None:
+        with self._client_gate:
+            self._serve_client_locked(client)
+
+    def _serve_client_locked(self, client: socket.socket) -> None:
         try:
             try:
                 robot = self._ensure_robot()
@@ -362,6 +372,7 @@ class PiProcess:
                 env["HEXAPOD_HOST"] = BRIDGE_HOST
                 env["HEXAPOD_PORT"] = str(BRIDGE_PORT)
                 env["HEXAPOD_BRIDGE"] = "1"
+                env["HEXAPOD_VIDEO_HOST"] = robot_target()[0]
             # Sandbox shims (e.g. WorkBuddy safe-delete) break pi's own lock files.
             env.pop("NODE_OPTIONS", None)
             for key in [k for k in env if k.startswith("CODEBUDDY_SAFE_DELETE")]:
@@ -773,12 +784,12 @@ class PiProcess:
                 out.append(ui)
         return out
 
-    def history(self) -> list[dict]:
+    def history(self):
         if not self.is_running():
-            return []
+            return None
         rec = self.request({"type": "get_messages"}, timeout=15.0)
         if rec is None or not rec.get("success"):
-            return []
+            return None
         data = rec.get("data") or {}
         return self._parse_history(data.get("messages"))
 
@@ -809,7 +820,9 @@ class PiProcess:
         self.broadcast(event)
 
     def _broadcast_history(self) -> None:
-        self.broadcast({"type": "history", "messages": self.history()})
+        messages = self.history()
+        if messages is not None:
+            self.broadcast({"type": "history", "messages": messages})
 
     def list_sessions(self) -> list[dict]:
         items: list[dict] = []
@@ -831,9 +844,11 @@ class PiProcess:
                             rec = json.loads(line)
                         except ValueError:
                             continue
-                        if rec.get("type") != "message":
+                        if not isinstance(rec, dict) or rec.get("type") != "message":
                             continue
-                        msg = rec.get("message") or {}
+                        msg = rec.get("message")
+                        if not isinstance(msg, dict):
+                            continue
                         if msg.get("role") == "user":
                             text = _user_text(msg)
                         else:
@@ -844,7 +859,7 @@ class PiProcess:
                                 title = text.replace("\n", " ")[:80]
                         elif msg.get("role") == "assistant" and text:
                             count += 1
-            except (OSError, ValueError):
+            except (OSError, ValueError, AttributeError, TypeError):
                 continue
             items.append({
                 "id": header.get("id") or path.stem,
@@ -1020,9 +1035,49 @@ class ChatHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"ok": False, "error": "JSON erwartet"})
             return None
 
+    # ------------------------------------------------------------ auth
+    def _token_from_request(self) -> str:
+        header = self.headers.get("X-Hexapod-Token")
+        if header:
+            return header.strip()
+        cookie = self.headers.get("Cookie") or ""
+        for part in cookie.split(";"):
+            part = part.strip()
+            if part.startswith("hexapod_token="):
+                return part.split("=", 1)[1].strip()
+        query = parse_qs(urlsplit(self.path).query)
+        return (query.get("token") or [""])[0].strip()
+
+    def _is_local_client(self) -> bool:
+        try:
+            return self.client_address[0] in ("127.0.0.1", "::1")
+        except (IndexError, TypeError):
+            return False
+
+    def _origin_ok(self) -> bool:
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        try:
+            host = (urlsplit(origin).hostname or "").lower()
+        except ValueError:
+            return False
+        if host in ("127.0.0.1", "localhost"):
+            return True
+        host_header = (self.headers.get("Host") or "").split(":")[0].lower()
+        return host == host_header or host == lan_ip().lower()
+
+    def _authorized(self) -> bool:
+        if self._token_from_request() == AUTH_TOKEN:
+            return True
+        return self._is_local_client() and self._origin_ok()
+
     # ------------------------------------------------------------ GET
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path.startswith("/api/") and not self._authorized():
+            self._send_json(401, {"ok": False, "error": "nicht berechtigt"})
+            return
         if path in ("/", "/index.html"):
             self._serve_index()
         elif path == "/api/health":
@@ -1052,6 +1107,21 @@ class ChatHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"ok": False, "error": "not found"})
 
     def _serve_index(self) -> None:
+        if not self._authorized():
+            query_token = (parse_qs(urlsplit(self.path).query).get("token") or [""])[0]
+            if query_token and query_token == AUTH_TOKEN:
+                try:
+                    data = INDEX_HTML.read_bytes()
+                except OSError:
+                    self._send_bytes(404, "text/plain; charset=utf-8", b"ui/index.html not found\n")
+                    return
+                self._send_bytes(200, "text/html; charset=utf-8", data, {
+                    "Set-Cookie": "hexapod_token=%s; Path=/; SameSite=Lax; Max-Age=31536000" % AUTH_TOKEN,
+                })
+                return
+            self._send_bytes(401, "text/plain; charset=utf-8",
+                             "Token fehlt. Bitte die Adresse mit ?token=... aus dem Server-Fenster oeffnen.\n".encode("utf-8"))
+            return
         try:
             data = INDEX_HTML.read_bytes()
         except OSError:
@@ -1081,7 +1151,9 @@ class ChatHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self._sse_write({"type": "ready"})
             self._sse_write({"type": "busy", "busy": pi.is_busy()})
-            self._sse_write({"type": "history", "messages": pi.history()})
+            messages = pi.history()
+            if messages is not None:
+                self._sse_write({"type": "history", "messages": messages})
             state = {"type": "state"}
             state.update(pi.state_summary())
             self._sse_write(state)
@@ -1108,6 +1180,10 @@ class ChatHandler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ POST
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path.startswith("/api/") and not self._authorized():
+            self._drain_body()
+            self._send_json(401, {"ok": False, "error": "nicht berechtigt"})
+            return
         if path == "/api/send":
             payload = self._read_json()
             if payload is None:
@@ -1204,7 +1280,7 @@ def main() -> int:
     log(f"lokal:   http://127.0.0.1:{PORT}/")
     lan = lan_ip()
     if lan:
-        log(f"im Netz: http://{lan}:{PORT}/")
+        log(f"im Netz: http://{lan}:{PORT}/?token={AUTH_TOKEN}")
     pi.start()
     try:
         server.serve_forever(poll_interval=0.25)

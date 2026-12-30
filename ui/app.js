@@ -167,6 +167,7 @@
   let activityTextEl = null;
   let activityTimer = null;
   let activityResultTimer = null;
+  let pendingBusyTimer = null;
   let activityMode = null;       // "thinking" | "tool" | "result"
   let activityLabel = "";        // tool label (with detail) or result text
   let activityPhaseStart = 0;    // ms timestamp when the current phase started
@@ -316,6 +317,8 @@
 
   function setBusy(next) {
     busy = next;
+    clearTimeout(pendingBusyTimer);
+    pendingBusyTimer = null;
     sendBtn.textContent = busy ? "Stopp" : "Senden";
     sendBtn.classList.toggle("stop", busy);
     sendBtn.type = busy ? "button" : "submit";
@@ -747,7 +750,14 @@
     autoGrow();
     slashEl.hidden = true;
     addUserMessage(text);
-    if (!busy) startThinkingPhase();
+    if (!busy) {
+      startThinkingPhase();
+      clearTimeout(pendingBusyTimer);
+      pendingBusyTimer = setTimeout(function () {
+        pendingBusyTimer = null;
+        if (!busy) resetActivity();
+      }, 3000);
+    }
   }
 
   async function abortRun() {

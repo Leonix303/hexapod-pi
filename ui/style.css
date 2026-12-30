@@ -420,6 +420,10 @@ body.resizing {
   display: none;
 }
 
+.app.collapsed .scroll {
+  padding-top: 52px;
+}
+
 /* 6. Main & scroll area
    ========================================================================== */
 .main {
